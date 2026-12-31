@@ -1,0 +1,22 @@
+version: 1
+applications:
+  - appRoot: apps/web
+    frontend:
+      buildPath: /
+      phases:
+        preBuild:
+          commands:
+            - nvm use 22
+            - npm install -g pnpm@11.1.2
+            - pnpm install --frozen-lockfile
+        build:
+          commands:
+            - node scripts/amplify-env.mjs
+            - pnpm exec next build apps/web
+      artifacts:
+        baseDirectory: apps/web/.next
+        files:
+          - '**/*'
+      cache:
+        paths:
+          - apps/web/.next/cache/**/*

@@ -1,0 +1,66 @@
+x-app: &app
+  image: harbor-local:dev
+  build:
+    context: .
+    args:
+      API_INTERNAL: http://api:4000
+  restart: on-failure
+  env_file: .env
+  environment:
+    MODE: local
+    CONTAINER: "true"
+    DYNAMO_ENDPOINT: http://db:8000
+    S3_ENDPOINT: http://minio:9000
+    CLAM_HOST: scanner
+services:
+  db:
+    image: amazon/dynamodb-local:latest
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/8000"]
+      interval: 3s
+      retries: 30
+    user: root
+    command: "-jar DynamoDBLocal.jar -sharedDb -dbPath ./data"
+    volumes: ["ddb:/home/dynamodblocal/data"]
+    ports: ["127.0.0.1:${DYNAMO_PORT:-8000}:8000"]
+  minio:
+    image: cgr.dev/chainguard/minio@sha256:08a1e736f8d668f69ba57cd71c9b7fe10796ae4a33829f7b7af7c2a1dfa4185d
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: ${LOCAL_KEY}
+      MINIO_ROOT_PASSWORD: ${LOCAL_SECRET}
+      MINIO_API_CORS_ALLOW_ORIGIN: ${ORIGIN}
+    volumes: ["objects:/data"]
+    ports: ["127.0.0.1:${MINIO_PORT:-9000}:9000"]
+  scanner:
+    image: clamav/clamav:stable
+    volumes: ["signatures:/var/lib/clamav"]
+  api:
+    <<: *app
+    depends_on:
+      db: {condition: service_healthy}
+      minio: {condition: service_started}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      retries: 30
+    ports: ["127.0.0.1:4000:4000"]
+  worker:
+    <<: *app
+    depends_on:
+      api: {condition: service_healthy}
+    command: ["node","dist/worker.cjs"]
+  web:
+    <<: *app
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      retries: 30
+    command: ["node","node_modules/next/dist/bin/next","start","apps/web","-H","0.0.0.0"]
+    ports: ["127.0.0.1:3000:3000"]
+volumes:
+  ddb:
+  objects:
+  signatures:

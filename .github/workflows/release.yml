@@ -1,0 +1,58 @@
+name: Approved Amplify release
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        type: choice
+        options: [staging, production]
+        required: true
+      approval:
+        description: Enter AUTHORIZE_AMPLIFY_RELEASE to build both existing apps
+        required: true
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+concurrency: harbor-${{ inputs.stage }}
+jobs:
+  deploy:
+    if: inputs.approval == 'AUTHORIZE_AMPLIFY_RELEASE' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: ${{ inputs.stage }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MUMBAI_APP: ${{ vars.MUMBAI_APP }}
+      SINGAPORE_APP: ${{ vars.SINGAPORE_APP }}
+      MUMBAI_URL: ${{ vars.MUMBAI_URL }}
+      SINGAPORE_URL: ${{ vars.SINGAPORE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require successful validation on this revision
+        run: |
+          test "$(gh run list -w ci.yml --commit "$GITHUB_SHA" --branch main --event push --limit 1 --json conclusion --jq '.[0].conclusion')" = success
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AMPLIFY_RELEASE_ROLE_ARN }}
+          aws-region: ap-south-1
+      - name: Release and verify the same commit in both regions
+        shell: bash
+        run: |
+          set -euo pipefail
+          release() {
+            local region=$1 app=$2 origin=$3 job status
+            test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+            job=$(aws amplify start-job --region "$region" --app-id "$app" --branch-name main --job-type RELEASE --commit-id "$GITHUB_SHA" --query jobSummary.jobId --output text)
+            while true; do
+              status=$(aws amplify get-job --region "$region" --app-id "$app" --branch-name main --job-id "$job" --query job.summary.status --output text)
+              case "$status" in
+                SUCCEED) break ;;
+                PENDING|PROVISIONING|RUNNING) sleep 15 ;;
+                *) echo "Release failed: $region $status"; return 1 ;;
+              esac
+            done
+            test "$(aws amplify get-job --region "$region" --app-id "$app" --branch-name main --job-id "$job" --query job.summary.commitId --output text)" = "$GITHUB_SHA"
+            curl --fail --silent --show-error --retry 3 "$origin/api/health" | jq -e --arg r "$region" '.ok and .region == $r'
+          }
+          release ap-southeast-1 "$SINGAPORE_APP" "$SINGAPORE_URL"
+          release ap-south-1 "$MUMBAI_APP" "$MUMBAI_URL"

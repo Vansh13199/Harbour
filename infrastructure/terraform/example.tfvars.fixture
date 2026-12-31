@@ -1,0 +1,12 @@
+offline=true
+stage="staging"
+account_id="000000000000"
+domain="harbor.example.org"
+zone_id="Z0123456789EXAMPLE"
+certificate_arn="arn:aws:acm:us-east-1:000000000000:certificate/00000000-0000-0000-0000-000000000000"
+github_repo="https://github.com/example/harbor"
+github_token="nonfunctional-example"
+email_from="drive@example.org"
+admins=["admin@example.org"]
+origin_token="not-a-token-offline-only-0000000000000000000"
+tick_token="not-a-token-offline-only-1111111111111111111"

@@ -1,0 +1,5 @@
+{
+  "name": "@harbor/storage",
+  "private": true,
+  "type": "module"
+}

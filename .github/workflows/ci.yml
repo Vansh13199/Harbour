@@ -1,0 +1,48 @@
+name: Validate
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_FILE: compose.yaml:compose.test.yaml
+      HARBOR_SCANNER: '1'
+      HARBOR_TEST_ADMIN: qa-${{ github.run_id }}-${{ github.run_attempt }}@example.test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install -g pnpm@11.1.2
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --audit-level high
+      - run: |
+          cp .env.example .env
+          docker compose up --wait db minio scanner
+      - run: |
+          pnpm typecheck
+          pnpm lint
+          pnpm test
+          pnpm build
+          MODE=aws AWS_COMMIT_ID="$GITHUB_SHA" pnpm exec next build apps/web
+          node scripts/ssr-smoke.mjs
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+          terraform_version: 1.13.5
+      - run: |
+          cd infrastructure/terraform
+          terraform fmt -check -recursive
+          terraform init -backend=false
+          terraform validate
+          for stage in staging production; do
+            terraform plan -refresh=false -input=false -var-file=example.tfvars.fixture -var="stage=$stage" -var="drills=true" -out="$RUNNER_TEMP/$stage.plan" > /dev/null
+            terraform show -json "$RUNNER_TEMP/$stage.plan" | node ../../scripts/check-plan.mjs
+          done
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: docker compose build api
+      - run: docker compose up --no-build --wait --wait-timeout 300
+      - run: pnpm e2e --workers=2
+      - if: always()
+        run: docker compose down

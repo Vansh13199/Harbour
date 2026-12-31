@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+  - packages/*
+nodeLinker: hoisted
+overrides:
+  postcss: 8.5.35
+minimumReleaseAge: 0
+allowBuilds:
+  esbuild: true
+  sharp: true

@@ -1,0 +1,5 @@
+{
+  "name": "@harbor/worker",
+  "private": true,
+  "type": "module"
+}

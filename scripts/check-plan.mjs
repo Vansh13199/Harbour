@@ -1,0 +1,118 @@
+// Read terraform show -json on stdin. Never echo plan values (they include secrets).
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const plan = JSON.parse(readFileSync(0, "utf8"));
+const resources = plan.resource_changes.filter((x) => x.mode === "managed");
+const all = (type, n) => {
+  const matches = resources.filter((x) => x.type === "aws_" + type);
+  assert.equal(matches.length, n, type);
+  return matches.map((x) => x.change.after);
+};
+for (const r of resources) {
+  assert.doesNotMatch(
+    r.type,
+    /^aws_(instance|ecs_|lambda_|sqs_|nat_gateway|lb($|_)|cognito_|autoscaling_|launch_template)/,
+  );
+  assert.ok(
+    !r.change.actions.includes("delete"),
+    "Review unexpected replacements",
+  );
+}
+for (const app of all("amplify_app", 2)) {
+  assert.equal(app.platform, "WEB_COMPUTE");
+  assert.equal(app.enable_auto_branch_creation, false);
+  assert.match(app.custom_headers, /no-store/);
+}
+const branches = all("amplify_branch", 2);
+assert.deepEqual(branches.map((r) => r.region).sort(), [
+  "ap-south-1",
+  "ap-southeast-1",
+]);
+for (const branch of branches) {
+  assert.equal(branch.enable_auto_build, false);
+  assert.equal(branch.enable_pull_request_preview, false);
+  // The provider defers the entire environment map until origin IDs exist.
+  assert.equal(
+    branch.stage,
+    plan.variables.stage.value === "production" ? "PRODUCTION" : "DEVELOPMENT",
+  );
+}
+// Singapore's inline policy depends on a new KVS ARN and is unknown at plan
+// time. Mumbai's policy can be checked before the first deployment.
+const mumbai = resources.find(
+  (r) => r.address === 'module.region["ap-south-1"].aws_iam_role_policy.ssr',
+);
+const grants = JSON.parse(mumbai.change.after.policy).Statement;
+const permits = (action) =>
+  grants.filter((g) => [g.Action].flat().includes(action));
+for (const action of [
+  "dynamodb:DeleteItem",
+  "dynamodb:Scan",
+  "s3:DeleteObjectVersion",
+  "cloudfront-keyvaluestore:PutKey",
+])
+  assert.equal(permits(action).length, 0, action);
+const updateKeys = permits("dynamodb:UpdateItem").flatMap(
+  (g) => g.Condition["ForAllValues:StringEquals"]["dynamodb:LeadingKeys"],
+);
+const drills =
+  plan.variables.stage.value === "staging" && plan.variables.drills.value;
+assert.deepEqual(
+  updateKeys.sort(),
+  drills ? ["CONTROL", "PENDING"] : ["PENDING"],
+);
+for (const block of all("s3_bucket_public_access_block", 2))
+  for (const name of [
+    "block_public_acls",
+    "ignore_public_acls",
+    "block_public_policy",
+    "restrict_public_buckets",
+  ])
+    assert.equal(block[name], true);
+for (const v of all("s3_bucket_versioning", 2))
+  assert.equal(v.versioning_configuration[0].status, "Enabled");
+for (const b of all("s3_bucket_server_side_encryption_configuration", 2))
+  assert.equal(
+    b.rule[0].apply_server_side_encryption_by_default[0].sse_algorithm,
+    "AES256",
+  );
+for (const r of all("s3_bucket_replication_configuration", 2)) {
+  const rule = r.rule[0];
+  assert.equal(rule.status, "Enabled");
+  assert.equal(rule.delete_marker_replication[0].status, "Enabled");
+  assert.equal(rule.destination[0].metrics[0].status, "Enabled");
+  assert.equal(
+    rule.source_selection_criteria[0].replica_modifications[0].status,
+    "Enabled",
+  );
+  assert.equal(rule.destination[0].storage_class, "STANDARD");
+}
+const tables = all("dynamodb_table", 2);
+assert.equal(
+  tables.find((t) => t.stream_enabled)?.replica[0].region_name,
+  "ap-southeast-1",
+);
+assert.ok(tables.every((t) => t.point_in_time_recovery[0].enabled));
+assert.ok(tables.every((t) => t.billing_mode === "PAY_PER_REQUEST"));
+if (branches.every((b) => b.stage === "PRODUCTION"))
+  assert.ok(tables.every((t) => t.deletion_protection_enabled));
+const edge = all("cloudfront_distribution", 1)[0];
+const behavior = edge.default_cache_behavior[0];
+assert.equal(behavior.cache_policy_id, "4135ea2d-6df8-44a3-9df3-4b5a84be39ad");
+assert.equal(
+  behavior.origin_request_policy_id,
+  "b689b0a8-53d0-40ab-baf2-68738e2966ac",
+);
+assert.equal(behavior.allowed_methods.length, 7);
+assert.ok(
+  edge.custom_error_response.every((e) => e.error_caching_min_ttl === 0),
+);
+assert.equal(behavior.function_association[0].event_type, "viewer-request");
+all("scheduler_schedule", 2);
+all("sfn_state_machine", 2);
+all("cloudwatch_metric_alarm", 2);
+all("guardduty_malware_protection_plan", 2);
+all("apigatewayv2_api", 2);
+console.log(
+  `${resources.length} resources checked. Regional plan assertions passed.`,
+);

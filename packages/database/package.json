@@ -1,0 +1,5 @@
+{
+  "name": "@harbor/database",
+  "private": true,
+  "type": "module"
+}

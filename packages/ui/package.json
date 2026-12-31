@@ -1,0 +1,5 @@
+{
+  "name": "@harbor/ui",
+  "private": true,
+  "type": "module"
+}

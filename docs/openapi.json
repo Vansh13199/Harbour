@@ -1,0 +1,824 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Harbor API", "version": "1.0.0" },
+  "servers": [{ "url": "/api" }],
+  "security": [{ "Bearer": [] }],
+  "components": {
+    "schemas": {
+      "Entry": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "parent": {
+            "oneOf": [{ "type": "string", "format": "uuid" }, { "const": "" }]
+          },
+          "name": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "folder": { "type": "boolean" },
+          "size": { "type": "integer", "minimum": 0 },
+          "modified": { "type": "integer", "minimum": 0 },
+          "deleted": { "type": "integer", "minimum": 0 },
+          "version": { "type": "string", "format": "uuid" },
+          "sha": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "mime": { "type": "string" },
+          "star": { "type": "boolean" }
+        },
+        "required": ["id", "parent", "name", "folder", "size", "modified"]
+      }
+    },
+    "securitySchemes": { "Bearer": { "type": "http", "scheme": "bearer" } }
+  },
+  "paths": {
+    "/auth": {
+      "post": {
+        "summary": "Register, confirm or login",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "mode": { "enum": ["register", "confirm", "login"] },
+                  "email": { "format": "email", "type": "string" },
+                  "password": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128
+                  },
+                  "code": { "type": "string" }
+                },
+                "required": ["mode", "email", "password"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "token": { "type": "string" },
+                    "confirm": { "type": "boolean" },
+                    "confirmed": { "type": "boolean" }
+                  },
+                  "required": []
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid input, unauthorized, missing, conflict, quota, integrity, rate or service error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "error": { "type": "string" } },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/drive": {
+      "get": {
+        "summary": "Owner tree and byte accounting",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "nodes": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/Entry" }
+                    },
+                    "used": { "type": "integer", "minimum": 0 },
+                    "reserved": { "type": "integer", "minimum": 0 },
+                    "quota": { "type": "integer", "minimum": 0 },
+                    "local": { "type": "boolean" },
+                    "admin": { "type": "boolean" }
+                  },
+                  "required": [
+                    "nodes",
+                    "used",
+                    "reserved",
+                    "quota",
+                    "local",
+                    "admin"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid input, unauthorized, missing, conflict, quota, integrity, rate or service error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "error": { "type": "string" } },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/folders": {
+      "post": {
+        "summary": "Create with client UUID",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string", "format": "uuid" },
+                  "parent": {
+                    "oneOf": [
+                      { "type": "string", "format": "uuid" },
+                      { "const": "" }
+                    ]
+                  },
+                  "name": { "type": "string", "minLength": 1, "maxLength": 255 }
+                },
+                "required": ["id", "parent", "name"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Entry" }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid input, unauthorized, missing, conflict, quota, integrity, rate or service error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "error": { "type": "string" } },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/nodes/{id}": {
+      "patch": {
+        "summary": "Apply one change",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": { "star": { "type": "boolean" } },
+                    "required": ["star"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": { "trash": { "const": true } },
+                    "required": ["trash"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": { "restore": { "const": true } },
+                    "required": ["restore"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                      }
+                    },
+                    "required": ["name"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "parent": {
+                        "oneOf": [
+                          { "type": "string", "format": "uuid" },
+                          { "const": "" }
+                        ]
+                      }
+                    },
+                    "required": ["parent"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "version": { "type": "string", "format": "uuid" }
+                    },
+                    "required": ["version"],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Entry" }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid input, unauthorized, missing, conflict, quota, integrity, rate or service error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "error": { "type": "string" } },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/nodes/{id}/versions": {
+      "get": {
+        "summary": "List latest first",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "time": { "type": "integer", "minimum": 0 },
+                      "version": { "type": "string", "format": "uuid" },
+                      "size": { "type": "integer", "minimum": 0 },
+                      "sha": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+                    },
+                    "required": ["time", "version", "size", "sha"]
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid input, unauthorized, missing, conflict, quota, integrity, rate or service error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "error": { "type": "string" } },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/nodes/{id}/download": {
+      "get": {
+        "summary": "Issue GET for five minutes",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": { "type": "string", "format": "uri" },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255
+                    },
+                    "size": { "type": "integer", "minimum": 0 },
+                    "sha": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+                  },
+                  "required": ["url", "name", "size", "sha"]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid input, unauthorized, missing, conflict, quota, integrity, rate or service error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "error": { "type": "string" } },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/nodes/{id}/share": {
+      "post": {
+        "summary": "Pin clean version",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "hours": { "type": "integer", "minimum": 1, "maximum": 720 },
+                  "password": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128
+                  }
+                },
+                "required": ["hours", "password"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "token": { "type": "string" } },
+                  "required": ["token"]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid input, unauthorized, missing, conflict, quota, integrity, rate or service error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "error": { "type": "string" } },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public": {
+      "post": {
+        "summary": "Redeem link and password",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": { "type": "string" },
+                  "password": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128
+                  }
+                },
+                "required": ["token", "password"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": { "type": "string", "format": "uri" },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255
+                    },
+                    "size": { "type": "integer", "minimum": 0 },
+                    "sha": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+                  },
+                  "required": ["url", "name", "size", "sha"]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid input, unauthorized, missing, conflict, quota, integrity, rate or service error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "error": { "type": "string" } },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/uploads": {
+      "post": {
+        "summary": "Reserve or resume by UUID. Target creates a version.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string", "format": "uuid" },
+                  "parent": {
+                    "oneOf": [
+                      { "type": "string", "format": "uuid" },
+                      { "const": "" }
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "size": { "type": "integer", "minimum": 0 },
+                  "sha": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                  "mime": { "type": "string" },
+                  "target": { "type": "string", "format": "uuid" }
+                },
+                "required": ["id", "parent", "name", "size", "sha", "mime"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string", "format": "uuid" },
+                    "state": { "type": "string" },
+                    "parts": {
+                      "type": "array",
+                      "items": { "type": "integer", "minimum": 0 }
+                    }
+                  },
+                  "required": ["id", "state", "parts"]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid input, unauthorized, missing, conflict, quota, integrity, rate or service error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "error": { "type": "string" } },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/uploads/{id}/parts": {
+      "post": {
+        "summary": "Sign 1-based PUTs, 8 MiB except final",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": { "type": "integer", "minimum": 1 },
+                "minItems": 1,
+                "maxItems": 32
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "type": "array", "items": { "type": "string" } }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid input, unauthorized, missing, conflict, quota, integrity, rate or service error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "error": { "type": "string" } },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/uploads/{id}/complete": {
+      "post": {
+        "summary": "Assemble, verify and publish",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Digest checkpoint saved. Repeat completion with the same upload ID until HTTP 200.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "verifying": { "const": true } },
+                  "required": ["verifying"]
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string", "format": "uuid" }
+                  },
+                  "required": ["id"]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid input, unauthorized, missing, conflict, quota, integrity, rate or service error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "error": { "type": "string" } },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/uploads/{id}": {
+      "delete": {
+        "summary": "Abort open reservation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "ok": { "type": "boolean" } },
+                  "required": ["ok"]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid input, unauthorized, missing, conflict, quota, integrity, rate or service error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "error": { "type": "string" } },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/activity": {
+      "get": {
+        "summary": "Latest 100 events",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "action": { "type": "string" },
+                      "name": { "type": "string" },
+                      "time": { "type": "integer", "minimum": 0 }
+                    },
+                    "required": ["action", "name", "time"]
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid input, unauthorized, missing, conflict, quota, integrity, rate or service error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "error": { "type": "string" } },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin": {
+      "get": {
+        "summary": "Admin telemetry",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": { "schema": { "type": "object" } }
+            }
+          },
+          "default": {
+            "description": "Invalid input, unauthorized, missing, conflict, quota, integrity, rate or service error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "error": { "type": "string" } },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "security": [],
+        "summary": "Regional DynamoDB and bucket readiness",
+        "responses": {
+          "200": { "description": "Ready" },
+          "default": { "description": "Unavailable" }
+        }
+      }
+    },
+    "/admin/simulate": {
+      "post": {
+        "summary": "Admin staging drill",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "confirm": { "const": "SIMULATE" } },
+                "required": ["confirm"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "queued": { "type": "boolean" } },
+                  "required": ["queued"]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid input, unauthorized, missing, conflict, quota, integrity, rate or service error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "error": { "type": "string" } },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/logout": {
+      "post": {
+        "summary": "Revoke current bearer session",
+        "responses": { "200": { "description": "Signed out" } }
+      }
+    }
+  }
+}

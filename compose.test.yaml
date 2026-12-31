@@ -1,0 +1,12 @@
+# Keep the temporary signature and Docker's empty bind-mount placeholder
+# out of the normal scanner database. ClamAV refuses empty hash files.
+services:
+  api:
+    environment:
+      DEV_ADMIN: ${HARBOR_TEST_ADMIN:-}
+  scanner:
+    volumes:
+      - test-signatures:/var/lib/clamav
+      - ./tests/harbor.hsb:/var/lib/clamav/harbor.hsb
+volumes:
+  test-signatures:

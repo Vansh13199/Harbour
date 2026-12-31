@@ -6,6 +6,18 @@ import "dotenv/config";
 import next from "next";
 import { readFileSync } from "node:fs";
 assert.equal(process.env.MODE, "local");
+// Running inside the checkout can hide missing files in the SSR package.
+const trace = JSON.parse(
+  readFileSync("apps/web/.next/server/app/api/[...path]/route.js.nft.json", "utf8"),
+);
+for (const name of ["async-function", "async-generator-function", "generator-function"]) {
+  for (const file of ["index.mjs", "require.mjs"]) {
+    assert.ok(
+      trace.files.some((path) => path.replaceAll("\\", "/").endsWith(`/${name}/${file}`)),
+      `Missing SSR dependency: ${name}/${file}`,
+    );
+  }
+}
 assert.equal(
   JSON.parse(readFileSync("apps/web/.next/routes-manifest.json")).rewrites
     .beforeFiles.length,

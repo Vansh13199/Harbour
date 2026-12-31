@@ -46,7 +46,12 @@ resource "aws_amplify_app" "web" {
   enable_branch_auto_build    = false
   environment_variables       = { AMPLIFY_MONOREPO_APP_ROOT = "apps/web" }
   build_spec                  = file("${path.root}/../../amplify.yml")
-  custom_headers              = jsonencode([{ pattern = "/api/**", headers = [{ key = "Cache-Control", value = "private, no-store, max-age=0" }] }])
+  custom_headers = jsonencode({
+    applications = [{
+      appRoot       = "apps/web"
+      customHeaders = [{ pattern = "/api/**", headers = [{ key = "Cache-Control", value = "private, no-store, max-age=0" }] }]
+    }]
+  })
   cache_config { type = "AMPLIFY_MANAGED_NO_COOKIES" }
 }
 output "id" { value = aws_amplify_app.web.id }

@@ -23,6 +23,15 @@ export default {
     ];
   },
   outputFileTracingRoot: path.resolve(import.meta.dirname, "../.."),
+  // Node resolves the module-sync exports when Express loads these modules.
+  // The default trace only includes their legacy CommonJS entry points.
+  outputFileTracingIncludes: {
+    "/api/**": [
+      "../../node_modules/async-function/*.mjs",
+      "../../node_modules/async-generator-function/*.mjs",
+      "../../node_modules/generator-function/*.mjs",
+    ],
+  },
   serverExternalPackages: ["express", "serverless-http", "express-rate-limit"],
   generateBuildId: async () => process.env.AWS_COMMIT_ID || null,
   async rewrites() {

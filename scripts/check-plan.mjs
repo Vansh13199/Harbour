@@ -21,7 +21,11 @@ for (const r of resources) {
 for (const app of all("amplify_app", 2)) {
   assert.equal(app.platform, "WEB_COMPUTE");
   assert.equal(app.enable_auto_branch_creation, false);
-  assert.match(app.custom_headers, /no-store/);
+  const { applications } = JSON.parse(app.custom_headers);
+  const web = applications.find((entry) => entry.appRoot === "apps/web");
+  const api = web.customHeaders.find((entry) => entry.pattern === "/api/**");
+  const cache = api.headers.find((header) => header.key === "Cache-Control");
+  assert.match(cache.value, /no-store/);
 }
 const branches = all("amplify_branch", 2);
 assert.deepEqual(branches.map((r) => r.region).sort(), [

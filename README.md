@@ -2,7 +2,7 @@
 
 A private drive with folders, direct multipart transfers, checksums, version rollback, trash, activity and password-protected links. Local development requires no AWS account.
 
-The AWS configuration runs the same Next.js app in **Mumbai** (`ap-south-1`, primary) and **Singapore** (`ap-southeast-1`, standby). Each Amplify app relays API calls to the current writer. If one hostname is unreachable, users must open the other URL. Regional S3 Standard buckets and DynamoDB Global Tables replicate asynchronously. One writer is allowed at a time. Singapore also holds the writer arbitration table; losing access to it pauses protected operations in both regions. Recovery can wait indefinitely for an unresolved write. Read the [architecture](docs/architecture.md) and [recovery limits](docs/recovery.md) before choosing this trade-off.
+Open **[harbour.dev-vansh.in](https://harbour.dev-vansh.in)**. A Cloudflare Worker sends API calls to the active AWS region and can serve the UI from either Amplify app. File transfers go directly to S3. Mumbai and Singapore replicate asynchronously. Singapore holds the writer arbitration table. Losing access to that table pauses protected operations in both regions. Read the [architecture](docs/architecture.md) and [recovery limits](docs/recovery.md).
 
 Both Amplify regions were deployed on 2026-12-31. The writer controller and maintenance schedules are enabled. Use `enable_schedules=true` when planning this production environment to preserve them. See the [deployment checks](docs/aws.md) and [verification record](TASKS.md).
 

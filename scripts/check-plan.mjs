@@ -103,8 +103,12 @@ assert.ok(!resources.some((r) => r.type.startsWith("aws_cloudfront")));
 for (const cors of all("s3_bucket_cors_configuration", 2)) {
   const origins = cors.cors_rule?.[0]?.allowed_origins;
   if (origins?.every(Boolean)) {
-    assert.equal(new Set(origins).size, 2);
-    for (const origin of origins)
+    const custom = "https://harbour.dev-vansh.in";
+    const production = plan.variables.stage.value === "production";
+    assert.equal(origins.includes(custom), production);
+    const regional = origins.filter((origin) => origin !== custom);
+    assert.equal(new Set(regional).size, 2);
+    for (const origin of regional)
       assert.match(origin, /^https:\/\/main\.[a-z0-9]+\.amplifyapp\.com$/);
   }
 }

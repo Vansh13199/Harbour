@@ -149,10 +149,14 @@ resource "aws_s3_bucket_cors_configuration" "browser" {
   region   = each.key
   bucket   = module.region[each.key].versioned
   cors_rule {
-    allowed_origins = [for host in values(local.origins) : "https://${host}"]
+    allowed_origins = concat(
+      [for host in values(local.origins) : "https://${host}"],
+      var.stage == "production" ? ["https://harbour.dev-vansh.in"] : []
+    )
     allowed_methods = ["GET", "PUT", "HEAD"]
     allowed_headers = ["*"]
     expose_headers  = ["ETag", "Content-Length"]
+    max_age_seconds = 0
   }
 }
 resource "aws_amplify_branch" "main" {

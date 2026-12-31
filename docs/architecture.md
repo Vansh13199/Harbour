@@ -2,8 +2,9 @@
 
 ```mermaid
 flowchart TD
-  C[Browser] -->|HTTPS| M[Amplify Hosting · Next.js Mumbai]
-  C -->|alternate URL| S[Amplify Hosting · Next.js Singapore]
+  C[Browser] -->|HTTPS| E[Cloudflare Worker]
+  E --> M[Amplify Hosting · Next.js Mumbai]
+  E --> S[Amplify Hosting · Next.js Singapore]
   M <-->|Relay to current writer| S
   M --> MD[(DynamoDB Mumbai)]
   S --> SD[(DynamoDB Singapore)]
@@ -21,7 +22,7 @@ flowchart TD
 
 Two `WEB_COMPUTE` apps run the same Next.js App Router UI and Node `/api/[...path]` handler. The adapter passes buffered JSON requests to the shared Express routes. Local Compose uses a separate listener and Next rewrite. Cloud deployments use managed regional services with AWS-managed availability across AZs; the stack has no customer-selected subnets or per-AZ application targets. Multi-AZ behavior and capacity during impairment need staging verification.
 
-Both regional Amplify hostnames accept browsers directly. Mumbai is the default URL. If an origin goes offline, users need the surviving URL and may need to sign in again. Automatic writer promotion cannot redirect a browser that cannot reach its original host. File bytes travel directly between browsers and S3.
+Use [harbour.dev-vansh.in](https://harbour.dev-vansh.in). The [Worker](../infrastructure/cloudflare/worker.ts) checks `/api/health?active=1` and remembers a healthy writer for up to 15 seconds per isolate. It never replays API requests. During promotion a 503 can persist until the new writer passes admission. Static GET and HEAD requests may fall back to the other region. The regional hosts remain available for direct diagnostics. Browser sessions belong to each origin. Presigned file transfers bypass the Worker.
 
 The [regional relay](../apps/api/relay.ts) checks the Singapore control record and rejects traffic during a freeze. A non-writer forwards API requests once to the configured writer with authorization and a signed viewer address. It refuses redirects and relay loops. An interrupted write may already have committed. Retry with the original idempotency key.
 

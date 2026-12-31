@@ -40,6 +40,8 @@ These measurements predate the regional upgrade. They do not establish AWS throu
 
 ## Remaining acceptance work
 
+- [x] Deployed the Cloudflare Worker at https://harbour.dev-vansh.in and verified HTTPS, nine static assets, API health, invalid input rejection and browser CORS for both regional buckets. All 11 local tests passed. Writer unavailability and static fallback were simulated in tests.
+
 - [x] [GitHub validation](https://github.com/Vansh13199/Harbour/actions/runs/53002826110) passed for `2311b84`. Both regional Amplify jobs deployed and verified this application commit.
 - [ ] Evaluate a shared throttling policy and paginated folder listing before high-volume production use. Local stress results are single runs, not a production capacity estimate.
 - [ ] Review budgets, data residency, backup restoration, alert routes and operational ownership. Verify a live user registration and authenticated browser upload. Singapore SES remains in sandbox.

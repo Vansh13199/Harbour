@@ -4,7 +4,7 @@ A private drive with folders, direct multipart transfers, checksums, version rol
 
 The AWS configuration runs the same Next.js app in **Mumbai** (`ap-south-1`, primary) and **Singapore** (`ap-southeast-1`, standby). Each Amplify app relays API calls to the current writer. If one hostname is unreachable, users must open the other URL. Regional S3 Standard buckets and DynamoDB Global Tables replicate asynchronously. One writer is allowed at a time. Singapore also holds the writer arbitration table; losing access to it pauses protected operations in both regions. Recovery can wait indefinitely for an unresolved write. Read the [architecture](docs/architecture.md) and [recovery limits](docs/recovery.md) before choosing this trade-off.
 
-**Deployment status** — Production resources exist. Both app builds remain pending. See the [deployment checks](docs/aws.md) before enabling schedules. The 54-resource offline plans describe empty environments. Review actual state, charges and approvals separately.
+Both Amplify regions were deployed on 2026-12-31. The writer controller and maintenance schedules are enabled. Use `enable_schedules=true` when planning this production environment to preserve them. See the [deployment checks](docs/aws.md) and [verification record](TASKS.md).
 
 ## Windows with Docker Engine in WSL 2
 

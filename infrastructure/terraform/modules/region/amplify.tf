@@ -31,8 +31,11 @@ resource "aws_iam_role" "logs" {
   assume_role_policy = local.amplify_trust
 }
 resource "aws_iam_role_policy" "logs" {
-  role   = aws_iam_role.logs.id
-  policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:DescribeLogStreams", "logs:PutLogEvents"], Resource = "arn:aws:logs:${var.id}:${var.account}:log-group:/aws/amplify/${aws_amplify_app.web.id}*" }] })
+  role = aws_iam_role.logs.id
+  policy = jsonencode({ Version = "2012-10-17", Statement = [
+    { Effect = "Allow", Action = "logs:DescribeLogGroups", Resource = "*", Condition = { StringEquals = { "aws:RequestedRegion" = var.id } } },
+    { Effect = "Allow", Action = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:DescribeLogStreams", "logs:PutLogEvents"], Resource = "arn:aws:logs:${var.id}:${var.account}:log-group:/aws/amplify/${aws_amplify_app.web.id}*" }
+  ] })
 }
 resource "aws_amplify_app" "web" {
   region                      = var.id

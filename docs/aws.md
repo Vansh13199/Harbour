@@ -1,6 +1,6 @@
 # AWS deployment review
 
-Production infrastructure exists. The read-only check on 2026-12-31 found zero build jobs on both main branches. Both Singapore schedules were enabled, recent executions failed with HTTP 301 and both missing-success alarms were in ALARM. Unauthenticated HEAD requests to both job paths redirected to trailing-slash paths that returned 404. Recheck before making changes. Never forward the scheduler credential to a redirect. Review the account plan and obtain approval before live changes.
+The 2026-12-31 production release deployed application commit `2311b84` to both regions. The initial HTTP 301 failures cleared once the API routes were deployed. Both jobs succeeded on schedule and their alarms returned to OK. Verify current state before operating. Keep `enable_schedules=true` in the production inputs while both jobs are required. The default is disabled for new installations. Never forward the scheduler credential to a redirect.
 
 ## Reproduce local checks
 
@@ -50,7 +50,7 @@ Each also has a readable `*-plan.txt` in `.local/`. The checks inspect managed r
 
 ## Prerequisites for a live plan
 
-1. Use distinct staging and production accounts or isolated state and names. Review data residency for India and Singapore, account IDs, quotas, service availability, budgets and alert delivery. This configuration assumes an empty deployment. It does not migrate an older stack, accounts or local data. If resources already exist, inventory, back up and plan imports or a separate migration before proceeding.
+1. Use distinct staging and production accounts or isolated state and names. Review data residency for India and Singapore, account IDs, quotas, service availability, budgets and alert delivery. This configuration assumes an empty deployment. It does not migrate an older stack, accounts or local data. If resources already exist, inventory, back up and plan imports or a separate migration before proceeding. Keep the repository URL in the same lowercase form that Amplify returns to avoid a spurious configuration change.
 2. Configure an organization-approved encrypted, versioned and locked remote backend with separate state keys **before** initializing a live working directory. The checked-in root defaults to local state for offline validation. Protect both read and write access. Use short-lived credentials and verify the account and role. Never use `offline=true` with real state.
 3. Provide `stage` and `account_id`. Use the two Amplify HTTPS hostnames from `origins`. The default `url` points to Mumbai. Publish the alternate Singapore URL to operators before onboarding.
 4. Verify repository access for both Amplify apps. Keep `github_token` unset for connected apps. Check linked deploy keys before revoking a temporary token. If GitHub lists keys for deletion, arrange independent repository access and verify both builds before revoking, or explicitly approve the interruption. Both main branches have automatic builds disabled.

@@ -40,11 +40,14 @@ These measurements predate the regional upgrade. They do not establish AWS throu
 
 ## Remaining acceptance work
 
-- [ ] Run the updated validation workflow on GitHub. No workflow has been dispatched.
+- [x] [GitHub validation](https://github.com/Vansh13199/Harbour/actions/runs/53002826110) passed for `2311b84`. Both regional Amplify jobs deployed and verified this application commit.
 - [ ] Evaluate a shared throttling policy and paginated folder listing before high-volume production use. Local stress results are single runs, not a production capacity estimate.
-- [ ] Review account-specific plans, budgets, data residency, backup restoration, IAM, alert routes and operational ownership. The operator reports production infrastructure already provisioned, both Amplify builds pending, and automatic failover disarmed. Confirm the live inventory before any changes. Deployment remains on hold.
+- [ ] Review budgets, data residency, backup restoration, alert routes and operational ownership. Verify a live user registration and authenticated browser upload. Singapore SES remains in sandbox.
 - [x] Checked Singapore schedules on 2026-12-31. Both jobs failed with 301, both trailing-slash targets returned 404 to HEAD, both alarms were active and neither branch had builds. Added an offline-tested schedule switch.
 - [x] Paused both Singapore production schedules on 2026-12-31 at 16:24 UTC. Verified both were DISABLED and all other schedule settings were unchanged.
-- [ ] Review billing. Follow [activation checks](docs/aws.md#schedule-activation) after an approved release. Replace and verify both Amplify deploy keys before revoking the temporary GitHub token.
+- [x] Reconnected both apps and verified two read-only deploy keys. Both regional health checks, Mumbai writer admission, authentication rejection, private API cache headers and CloudWatch runtime logging passed.
+- [x] On 2026-12-31 both scheduled workflows succeeded unattended after reactivation. Both alarms returned to OK. Mumbai remained writer, automatic writer promotion armed and the controller verified the replicated checkpoint. No production impairment was injected.
+- [x] Checked the Mumbai checkpoint digest in Singapore. A separate 64 KiB presigned PUT in Singapore and GETs from both buckets passed CORS, SHA-256 and clean GuardDuty tag checks. Terraform found no changes with schedules enabled.
+- [ ] Review billing and credential ownership. Check linked deploy keys before any future credential revocation.
 - [ ] Verify TLS, header forwarding, cache isolation, SSR permissions and timeouts, SES, GuardDuty tags, CloudWatch metrics, replication in both directions and actual charges in approved staging.
 - [ ] Run [controlled staging failover and operator failback](docs/recovery.md) under load. Separately test real dependency and AZ impairment. Record measured downtime, lost or unavailable data and recovery costs. Obtain separate production approval.

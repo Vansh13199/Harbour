@@ -38,6 +38,7 @@ variable "github_repo" { type = string }
 variable "github_token" {
   type      = string
   sensitive = true
+  default   = null # Already-connected Amplify apps are imported without a PAT.
 }
 variable "email_from" { type = string }
 variable "admins" { type = list(string) }

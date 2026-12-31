@@ -39,6 +39,8 @@ jobs:
           for stage in staging production; do
             terraform plan -refresh=false -input=false -var-file=example.tfvars.fixture -var="stage=$stage" -var="drills=true" -out="$RUNNER_TEMP/$stage.plan" > /dev/null
             terraform show -json "$RUNNER_TEMP/$stage.plan" | node ../../scripts/check-plan.mjs
+            terraform plan -refresh=false -input=false -var-file=example.tfvars.fixture -var="stage=$stage" -var="drills=true" -var="enable_schedules=true" -out="$RUNNER_TEMP/$stage-enabled.plan" > /dev/null
+            terraform show -json "$RUNNER_TEMP/$stage-enabled.plan" | node ../../scripts/check-plan.mjs --schedules-enabled
           done
       - run: pnpm exec playwright install --with-deps chromium
       - run: docker compose build api

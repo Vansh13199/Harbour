@@ -1,7 +1,7 @@
 locals {
   jobs = {
     tick        = { url = "https://${local.origins[local.dr]}/api/internal/tick", schedule = "rate(1 minute)" }
-    maintenance = { url = "${local.origin}/api/internal/maintenance", schedule = "rate(5 minutes)" }
+    maintenance = { url = "https://${local.origins[local.dr]}/api/internal/maintenance", schedule = "rate(5 minutes)" }
   }
 }
 resource "aws_cloudwatch_event_connection" "internal" {
@@ -43,8 +43,16 @@ resource "aws_iam_role_policy" "timer" {
   role   = aws_iam_role.timer.id
   policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = "states:StartExecution", Resource = [for r in aws_sfn_state_machine.request : r.arn] }] })
 }
+variable "enable_schedules" {
+  description = "Start tick and maintenance only after verifying both regional builds and API routes."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 resource "aws_scheduler_schedule" "job" {
   for_each            = local.jobs
+  state               = var.enable_schedules ? "ENABLED" : "DISABLED"
   region              = local.dr
   name                = "${local.name}-${each.key}"
   schedule_expression = each.value.schedule

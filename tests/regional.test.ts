@@ -1,7 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
 import { DynamoDB } from "@aws-sdk/client-dynamodb";
 import { createHash } from "node:crypto";
 import "dotenv/config";
@@ -12,47 +10,15 @@ assert.equal(process.env.MODE, "local");
 Object.assign(process.env, { NODE_ENV: "test" });
 const prefix = "regional-" + crypto.randomUUID();
 process.env.CONTROL = prefix + "-ctrl";
-test("CloudFront function selects both origins for all seven methods and fails closed", async () => {
-  const src = readFileSync("infrastructure/terraform/edge.js", "utf8").replace(
-    "import cf from 'cloudfront';",
-    "",
-  );
-  for (const value of [primary, dr, "unknown"]) {
-    let selected = "";
-    const handler = runInNewContext(src + "\nhandler", {
-      cf: {
-        kvs: () => ({ get: async () => value }),
-        selectRequestOriginById: (id: string) => {
-          selected = id;
-        },
-      },
-    });
-    for (const method of [
-      "GET",
-      "HEAD",
-      "OPTIONS",
-      "POST",
-      "PUT",
-      "PATCH",
-      "DELETE",
-    ]) {
-      const result = await handler({
-        viewer: { ip: "127.0.0.1" },
-        request: {
-          method,
-          headers: { "x-harbor-origin-token": { value: "client" } },
-        },
-      });
-      if (value === "unknown") {
-        assert.equal(result.statusCode, 503);
-        continue;
-      }
-      assert.equal(result.method, method);
-      assert.equal(selected, value);
-      assert.equal(result.headers["x-harbor-active-region"].value, value);
-      assert.equal(result.headers["x-harbor-origin-token"], undefined);
-    }
-  }
+test("regional viewer identity ignores untrusted forwarding headers", async () => {
+  const { viewer } = await import("../apps/api/relay");
+  const headers = new Headers({
+    "x-forwarded-for": "192.0.2.1, 192.0.2.2",
+    "x-harbor-viewer": "192.0.2.3",
+    "x-harbor-relay": "invalid",
+  });
+  assert.equal(viewer(headers), "192.0.2.2");
+  assert.equal(viewer(new Headers()), "127.0.0.1");
 });
 test("regional transactions: isolated standby, delayed replication, freeze, promotion and gated failback", async (t) => {
   const { config, env } = await import("../packages/shared/config");

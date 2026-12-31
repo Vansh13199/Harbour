@@ -12,7 +12,7 @@ import {
   check,
 } from "../packages/shared/config";
 import { state, drain } from "../packages/database/fence";
-import { freeze, promote, probes, syncEdge } from "../apps/api/regional";
+import { freeze, promote, probes, observeWriter } from "../apps/api/regional";
 import type { Row } from "../packages/database";
 
 async function snapshot(id: string) {
@@ -109,7 +109,7 @@ async function run() {
     );
   }
   await promote({ ...frozen, probeAt: marker?.time }, primary, Date.now());
-  await syncEdge();
-  console.log("Verified both copies and requested Mumbai routing");
+  await observeWriter();
+  console.log("Verified both copies and promoted Mumbai");
 }
 if (process.argv[1]?.endsWith("failback.ts")) await run();

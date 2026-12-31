@@ -2,9 +2,9 @@
 
 A private drive with folders, direct multipart transfers, checksums, version rollback, trash, activity and password-protected links. Local development requires no AWS account.
 
-The AWS configuration runs the same Next.js app in **Mumbai** (`ap-south-1`, primary) and **Singapore** (`ap-southeast-1`, standby). CloudFront selects a regional HTTP API and Amplify Hosting origin. Regional S3 Standard buckets and DynamoDB Global Tables replicate asynchronously. One writer is allowed at a time. Singapore also holds the writer arbitration table; losing access to it pauses protected operations in both regions. Recovery can wait indefinitely for an unresolved write. Read the [architecture](docs/architecture.md) and [recovery limits](docs/recovery.md) before choosing this trade-off.
+The AWS configuration runs the same Next.js app in **Mumbai** (`ap-south-1`, primary) and **Singapore** (`ap-southeast-1`, standby). Each Amplify app relays API calls to the current writer. If one hostname is unreachable, users must open the other URL. Regional S3 Standard buckets and DynamoDB Global Tables replicate asynchronously. One writer is allowed at a time. Singapore also holds the writer arbitration table; losing access to it pauses protected operations in both regions. Recovery can wait indefinitely for an unresolved write. Read the [architecture](docs/architecture.md) and [recovery limits](docs/recovery.md) before choosing this trade-off.
 
-**Deployment status:** local checks and offline Terraform plans only. Each empty-environment plan proposes 68 additions. The [sample cost](docs/costs.md) is about **US$35/month per environment**. No AWS resources were provisioned. Live plans, budget review and explicit approval are required before provisioning.
+**Deployment status** — Production resources exist. Both app builds remain pending. See the [deployment checks](docs/aws.md) before enabling schedules. The 54-resource offline plans describe empty environments. Review actual state, charges and approvals separately.
 
 ## Windows with Docker Engine in WSL 2
 

@@ -2,12 +2,9 @@
 
 ```mermaid
 flowchart TD
-  C[Browser] -->|HTTPS| CF[CloudFront viewer request function]
-  CF -->|active-region| KV[CloudFront KeyValueStore]
-  CF -->|normally| MA[Mumbai HTTP API]
-  CF -->|after promotion| SA[Singapore HTTP API]
-  MA --> M[Amplify Hosting · Next.js Mumbai]
-  SA --> S[Amplify Hosting · Next.js Singapore]
+  C[Browser] -->|HTTPS| M[Amplify Hosting · Next.js Mumbai]
+  C -->|alternate URL| S[Amplify Hosting · Next.js Singapore]
+  M <-->|Relay to current writer| S
   M --> MD[(DynamoDB Mumbai)]
   S --> SD[(DynamoDB Singapore)]
   MD <-->|Global Tables| SD
@@ -16,20 +13,19 @@ flowchart TD
   MS <-->|versioned CRR| SS
   C -->|presigned active bucket only| MS & SS
   M & S --> W[(Writer state and tickets · Singapore)]
-  T[Singapore Scheduler and Step Functions] -->|minute tick| SA
-  T -->|five-minute maintenance| CF
-  S -->|conditional route update| KV
+  T[Singapore Scheduler and Step Functions] -->|minute tick| S
+  T -->|five-minute maintenance| S
 ```
 
 ## Request path
 
 Two `WEB_COMPUTE` apps run the same Next.js App Router UI and Node `/api/[...path]` handler. The adapter passes buffered JSON requests to the shared Express routes. Local Compose uses a separate listener and Next rewrite. Cloud deployments use managed regional services with AWS-managed availability across AZs; the stack has no customer-selected subnets or per-AZ application targets. Multi-AZ behavior and capacity during impairment need staging verification.
 
-The AWS-assigned hostname or optional Route 53 A/AAAA aliases point to a single CloudFront distribution. Each HTTPS origin is a regional API Gateway HTTP proxy that opens a separate request to Amplify Hosting. This avoids chaining the distribution directly to Amplify's own edge. The proxy adds cost and a 30-second integration timeout. API bodies are limited to 32 KiB. File bytes go directly between the browser and the regional bucket.
+Both regional Amplify hostnames accept browsers directly. Mumbai is the default URL. If an origin goes offline, users need the surviving URL and may need to sign in again. Automatic writer promotion cannot redirect a browser that cannot reach its original host. File bytes travel directly between browsers and S3.
 
-[CloudFront origin-group failover](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/high_availability_origin_failover.html) only retries GET, HEAD and OPTIONS. Harbor's [viewer-request function](../infrastructure/terraform/edge.js) reads `active-region` and selects an origin **before** each GET, HEAD, OPTIONS, POST, PUT, PATCH and DELETE. Unknown routing state yields 503. No automatic replay of an in-flight write occurs. An old edge location can still send traffic to the former writer until propagation completes; protected APIs reject it.
+The [regional relay](../apps/api/relay.ts) checks the Singapore control record and rejects traffic during a freeze. A non-writer forwards API requests once to the configured writer with authorization and a signed viewer address. It refuses redirects and relay loops. An interrupted write may already have committed. Retry with the original idempotency key.
 
-The distribution uses `CachingDisabled`, `AllViewerExceptHostHeader`, HTTPS and zero error TTLs. Express, the dynamic Next handler and Amplify API headers specify private/no-store. The function overwrites the viewer and region headers and removes client-supplied origin tokens. CloudFront adds its own secret at the origin. The app checks its digest, the selected region and a consistent read of writer state. Direct regional `/api/health` checks local DynamoDB and S3; edge health also checks writer admission. `/api/internal/tick` uses its own scheduler credential and runs only in Singapore. Maintenance requires both credentials. The public UI shell contains no user data. Validate header forwarding, browser isolation and cache behavior over the complete chain in staging.
+API responses use private/no-store. `/api/health` checks local DynamoDB and S3. Adding `?active=1` also checks writer admission. The Singapore tick runs before relay middleware. Maintenance goes through the relay to the writer. Both jobs require the scheduler credential. Verify header forwarding, cache isolation and timeouts in staging.
 
 ## Identity and access
 

@@ -19,7 +19,6 @@
     "bundle": "node scripts/build.mjs"
   },
   "dependencies": {
-    "@aws-sdk/client-cloudfront-keyvaluestore": "3.1200.0",
     "@aws-sdk/client-cloudwatch": "^3.1200.0",
     "@aws-sdk/client-cost-explorer": "^3.1200.0",
     "@aws-sdk/client-dynamodb": "^3.1200.0",
@@ -27,7 +26,6 @@
     "@aws-sdk/client-sesv2": "3.1200.0",
     "@aws-sdk/lib-dynamodb": "^3.1200.0",
     "@aws-sdk/s3-request-presigner": "^3.1200.0",
-    "@aws-sdk/signature-v4a": "3.1138.0",
     "@tailwindcss/postcss": "^4.3.5",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

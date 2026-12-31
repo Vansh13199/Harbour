@@ -15,10 +15,8 @@ resource "aws_s3_bucket_replication_configuration" "mirror" {
     destination {
       bucket        = "arn:aws:s3:::${module.region[each.key == local.primary ? local.dr : local.primary].versioned}"
       storage_class = "STANDARD"
-      metrics {
-        status = "Enabled"
-        event_threshold { minutes = 15 }
-      }
+      # An event threshold is only valid with paid Replication Time Control.
+      metrics { status = "Enabled" }
     }
   }
 }

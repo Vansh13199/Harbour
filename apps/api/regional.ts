@@ -1,5 +1,3 @@
-import "@aws-sdk/signature-v4a";
-import { CloudFrontKeyValueStore } from "@aws-sdk/client-cloudfront-keyvaluestore";
 import { get, put, write } from "../../packages/database";
 import { s3, Bucket } from "../../packages/storage";
 import { createHash } from "node:crypto";
@@ -23,14 +21,21 @@ export const origins = {
   [primary]: env.MUMBAI_URL,
   [recovery]: env.SINGAPORE_URL,
 };
-export async function probe(url: string | undefined, expected: string) {
+export async function probe(
+  url: string | undefined,
+  expected: string,
+  active = false,
+) {
   const start = Date.now();
   try {
-    const res = await fetch(new URL("/api/health", url), {
-      cache: "no-store",
-      redirect: "error",
-      signal: AbortSignal.timeout(2300),
-    });
+    const res = await fetch(
+      new URL(active ? "/api/health?active=1" : "/api/health", url),
+      {
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(2300),
+      },
+    );
     const health = res.ok && (await res.json());
     if (
       health?.ok &&
@@ -171,33 +176,21 @@ export async function promote(
     ],
   });
 }
-const kvs = new CloudFrontKeyValueStore({
-  region: "us-east-1",
-  maxAttempts: 2,
-});
-export async function syncEdge() {
+export async function observeWriter() {
   check(!local && region === recovery, 403);
   const s = await state();
-  // The edge read is far less expensive than polling KVS management APIs.
-  // Check the public path first and use ETag CAS only for route repair.
   if (s.frozen || s.failedAt) return;
-  if (!(await probe(env.ORIGIN, s.writer)).healthy) {
-    const KvsARN = env.KVS_ARN!,
-      key = { KvsARN, Key: "active-region" };
-    const { ETag } = await kvs.describeKeyValueStore({ KvsARN });
-    const latest = await state();
-    if (latest.frozen || latest.writer !== s.writer) return;
-    const current = (await kvs.getKey(key)).Value;
-    if (current !== s.writer)
-      await kvs.putKey({ ...key, IfMatch: ETag, Value: s.writer });
-    return;
-  }
   if (s.lastEvent) {
     const key = { pk: "HISTORY", sk: s.lastEvent };
     const event = (
       await control.get({ TableName, Key: key, ConsistentRead: true })
     ).Item;
-    if (event && !event.rtoMs) {
+    if (
+      event &&
+      !event.rtoMs &&
+      (await probe(origins[s.writer as keyof typeof origins], s.writer, true))
+        .healthy
+    ) {
       await control.update({
         TableName,
         Key: key,
@@ -262,7 +255,9 @@ export async function tick() {
   // an empty Mumbai branch must never be treated as a regional outage.
   if (!current.armedAt) {
     check(
-      a.healthy && b.healthy && (await probe(env.ORIGIN, primary)).healthy,
+      a.healthy &&
+        b.healthy &&
+        (await probe(origins[primary], primary, true)).healthy,
       503,
       "Waiting for initial regional readiness",
     );
@@ -293,5 +288,5 @@ export async function tick() {
       });
   }
   await evaluate(a.healthy, b.healthy, Date.now());
-  await syncEdge();
+  await observeWriter();
 }

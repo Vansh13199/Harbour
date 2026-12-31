@@ -37,8 +37,7 @@ for (const branch of branches) {
     plan.variables.stage.value === "production" ? "PRODUCTION" : "DEVELOPMENT",
   );
 }
-// Singapore's inline policy depends on a new KVS ARN and is unknown at plan
-// time. Mumbai's policy can be checked before the first deployment.
+// The primary can maintain tickets but cannot drop unresolved writes.
 const mumbai = resources.find(
   (r) => r.address === 'module.region["ap-south-1"].aws_iam_role_policy.ssr',
 );
@@ -96,23 +95,23 @@ assert.ok(tables.every((t) => t.point_in_time_recovery[0].enabled));
 assert.ok(tables.every((t) => t.billing_mode === "PAY_PER_REQUEST"));
 if (branches.every((b) => b.stage === "PRODUCTION"))
   assert.ok(tables.every((t) => t.deletion_protection_enabled));
-const edge = all("cloudfront_distribution", 1)[0];
-const behavior = edge.default_cache_behavior[0];
-assert.equal(behavior.cache_policy_id, "4135ea2d-6df8-44a3-9df3-4b5a84be39ad");
-assert.equal(
-  behavior.origin_request_policy_id,
-  "b689b0a8-53d0-40ab-baf2-68738e2966ac",
-);
-assert.equal(behavior.allowed_methods.length, 7);
-assert.ok(
-  edge.custom_error_response.every((e) => e.error_caching_min_ttl === 0),
-);
-assert.equal(behavior.function_association[0].event_type, "viewer-request");
-all("scheduler_schedule", 2);
+assert.ok(!resources.some((r) => r.type.startsWith("aws_cloudfront")));
+for (const cors of all("s3_bucket_cors_configuration", 2)) {
+  const origins = cors.cors_rule?.[0]?.allowed_origins;
+  if (origins?.every(Boolean)) {
+    assert.equal(new Set(origins).size, 2);
+    for (const origin of origins)
+      assert.match(origin, /^https:\/\/main\.[a-z0-9]+\.amplifyapp\.com$/);
+  }
+}
+const enabled = process.argv.includes("--schedules-enabled");
+assert.equal(String(plan.variables.enable_schedules.value), String(enabled));
+for (const job of all("scheduler_schedule", 2))
+  assert.equal(job.state, enabled ? "ENABLED" : "DISABLED", job.name);
 all("sfn_state_machine", 2);
 all("cloudwatch_metric_alarm", 2);
 all("guardduty_malware_protection_plan", 2);
-all("apigatewayv2_api", 2);
+all("apigatewayv2_api", 0);
 console.log(
   `${resources.length} resources checked. Regional plan assertions passed.`,
 );

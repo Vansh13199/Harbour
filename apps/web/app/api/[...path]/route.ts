@@ -10,6 +10,7 @@ async function dispatch(request: Request) {
     handler = serverless(app);
   }
   const url = new URL(request.url);
+  const { viewer } = await import("../../../../api/relay");
   const incoming = new Headers(request.headers);
   incoming.delete("x-forwarded-for");
   incoming.delete("forwarded");
@@ -32,7 +33,7 @@ async function dispatch(request: Request) {
           method: request.method,
           path: url.pathname,
           protocol: "HTTP/1.1",
-          sourceIp: request.headers.get("x-harbor-viewer") || "127.0.0.1",
+          sourceIp: viewer(request.headers),
         },
       },
     } as any,

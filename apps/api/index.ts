@@ -8,6 +8,7 @@ import { z } from "zod";
 import { env, local, quota, check, region } from "../../packages/shared/config";
 import { admitted } from "../../packages/database/fence";
 import { tick, checkpoint } from "./regional";
+import { routeToWriter } from "./relay";
 import { partSize } from "../../packages/shared";
 import { get, initDB, rows, write, del } from "../../packages/database";
 import * as store from "../../packages/storage";
@@ -20,7 +21,7 @@ app.use(
     next();
   },
   helmet(),
-  cors({ origin: env.ORIGIN }),
+  cors({ origin: local ? env.ORIGIN : [env.MUMBAI_URL!, env.SINGAPORE_URL!] }),
   express.json({ limit: "32kb" }),
   // The SSR bridge supplies a completed IncomingMessage with a buffered body.
   // Express's stream parser skips completed messages.
@@ -44,7 +45,7 @@ api.get("/health", async (req, res) => {
     get("OPS", "HEALTH"),
     store.s3.headBucket({ Bucket: store.Bucket }),
   ]);
-  if (!local && req.get("x-harbor-active-region")) await admitted();
+  if (!local && req.query.active === "1") await admitted();
   res.json({ ok: true, region, time: Date.now() });
 });
 api.post("/internal/tick", async (req, res) => {
@@ -55,19 +56,7 @@ api.post("/internal/tick", async (req, res) => {
   await tick();
   res.json({ ok: true });
 });
-api.use(async (req, res, next) => {
-  if (local) return next();
-  if (digest(req.get("x-harbor-origin-token") || "") !== env.ORIGIN_HASH) {
-    res.status(403).json({ error: "Use the Harbor CloudFront endpoint" });
-    return;
-  }
-  if (req.get("x-harbor-active-region") !== region) {
-    res.status(503).json({ error: "This region is not active" });
-    return;
-  }
-  await admitted();
-  next();
-});
+api.use(routeToWriter);
 api.post("/internal/maintenance", async (req, res) => {
   check(
     !local && digest(req.get("x-harbor-tick") || "") === env.TICK_HASH,

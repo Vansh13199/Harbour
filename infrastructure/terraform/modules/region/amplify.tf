@@ -22,7 +22,6 @@ resource "aws_iam_role_policy" "ssr" {
     { Effect = "Allow", Action = "ses:SendEmail", Resource = "arn:aws:ses:${var.id}:${var.account}:identity/${var.sender}", Condition = { StringEquals = { "ses:FromAddress" = var.sender } } },
     { Effect = "Allow", Action = ["cloudwatch:GetMetricStatistics", "ce:GetCostAndUsage"], Resource = "*" }
     ], local.dr ? [
-    { Effect = "Allow", Action = ["cloudfront-keyvaluestore:DescribeKeyValueStore", "cloudfront-keyvaluestore:GetKey", "cloudfront-keyvaluestore:PutKey"], Resource = var.kvs }] : [], local.dr ? [
     { Effect = "Allow", Action = tolist(["dynamodb:UpdateItem"]), Resource = var.control, Condition = { "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = ["CONTROL"] } } },
     { Effect = "Allow", Action = tolist(["dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:PutItem"]), Resource = var.control, Condition = { "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = ["HISTORY"] } } }
   ] : [], var.simulation && !local.dr ? [{ Effect = "Allow", Action = "dynamodb:UpdateItem", Resource = var.control, Condition = { "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = ["CONTROL"], "dynamodb:Attributes" = ["pk", "sk", "drillAt", "drillBy", "writer", "frozen"] } } }] : []) })
@@ -47,37 +46,8 @@ resource "aws_amplify_app" "web" {
   enable_branch_auto_build    = false
   environment_variables       = { AMPLIFY_MONOREPO_APP_ROOT = "apps/web" }
   build_spec                  = file("${path.root}/../../amplify.yml")
-  custom_headers              = yamlencode({ customHeaders = [{ pattern = "/api/**", headers = [{ key = "Cache-Control", value = "private, no-store, max-age=0" }] }] })
+  custom_headers              = jsonencode([{ pattern = "/api/**", headers = [{ key = "Cache-Control", value = "private, no-store, max-age=0" }] }])
   cache_config { type = "AMPLIFY_MANAGED_NO_COOKIES" }
 }
 output "id" { value = aws_amplify_app.web.id }
-# Amplify Hosting has its own edge. Terminate the outer distribution at a
-# regional HTTP API so the integration opens a fresh request to Amplify.
-resource "aws_apigatewayv2_api" "origin" {
-  region        = var.id
-  name          = local.label
-  protocol_type = "HTTP"
-}
-resource "aws_apigatewayv2_integration" "web" {
-  region                 = var.id
-  api_id                 = aws_apigatewayv2_api.origin.id
-  integration_type       = "HTTP_PROXY"
-  integration_method     = "ANY"
-  integration_uri        = "https://main.${aws_amplify_app.web.default_domain}"
-  payload_format_version = "1.0"
-  timeout_milliseconds   = 30000
-  request_parameters     = { "overwrite:path" = "$request.path" }
-}
-resource "aws_apigatewayv2_route" "web" {
-  region    = var.id
-  api_id    = aws_apigatewayv2_api.origin.id
-  route_key = "$default"
-  target    = "integrations/${aws_apigatewayv2_integration.web.id}"
-}
-resource "aws_apigatewayv2_stage" "live" {
-  region      = var.id
-  api_id      = aws_apigatewayv2_api.origin.id
-  name        = "$default"
-  auto_deploy = true
-}
-output "origin" { value = trimprefix(aws_apigatewayv2_api.origin.api_endpoint, "https://") }
+output "origin" { value = "main.${aws_amplify_app.web.default_domain}" }

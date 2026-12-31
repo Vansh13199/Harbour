@@ -18,22 +18,6 @@ variable "account_id" {
     error_message = "Expected AWS account number."
   }
 }
-variable "domain" {
-  type    = string
-  default = ""
-}
-variable "zone_id" {
-  type    = string
-  default = ""
-}
-variable "certificate_arn" {
-  type    = string
-  default = ""
-  validation {
-    condition     = var.domain == "" ? (var.certificate_arn == "" && var.zone_id == "") : (startswith(var.certificate_arn, "arn:aws:acm:us-east-1:") && var.zone_id != "")
-    error_message = "Supply a domain, public hosted zone and us-east-1 ACM certificate together or omit all three for the CloudFront URL."
-  }
-}
 variable "github_repo" { type = string }
 variable "github_token" {
   type      = string
@@ -64,7 +48,7 @@ locals {
   primary = "ap-south-1"
   dr      = "ap-southeast-1"
   name    = "harbor-${var.stage}"
-  origin  = "https://${var.domain != "" ? var.domain : aws_cloudfront_distribution.app.domain_name}"
+  origin  = "https://${local.origins[local.primary]}"
   regions = toset([local.primary, local.dr])
   buckets = { for r in local.regions : r => "${local.name}-${var.account_id}-${r}" }
   origins = { for r in local.regions : r => module.region[r].origin }
@@ -155,7 +139,6 @@ module "region" {
   bucket     = local.buckets[each.key]
   peer       = local.buckets[each.key == local.primary ? local.dr : local.primary]
   control    = local.control
-  kvs        = aws_cloudfront_key_value_store.edge.arn
   sender     = var.email_from
   repo       = var.github_repo
   token      = var.github_token
@@ -166,7 +149,7 @@ resource "aws_s3_bucket_cors_configuration" "browser" {
   region   = each.key
   bucket   = module.region[each.key].versioned
   cors_rule {
-    allowed_origins = [local.origin]
+    allowed_origins = [for host in values(local.origins) : "https://${host}"]
     allowed_methods = ["GET", "PUT", "HEAD"]
     allowed_headers = ["*"]
     expose_headers  = ["ETag", "Content-Length"]
@@ -184,7 +167,7 @@ resource "aws_amplify_branch" "main" {
   environment_variables = {
     MODE        = "aws", STAGE = var.stage, HARBOR_REGION = each.key, BUCKET = local.buckets[each.key], TABLE = aws_dynamodb_table.files.name, CONTROL = aws_dynamodb_table.control.name, ACCOUNT_ID = var.account_id,
     ORIGIN      = local.origin, EMAIL_FROM = var.email_from, ADMIN_EMAILS = join(",", var.admins), ALLOW_SIMULATION = tostring(var.stage == "staging" && var.drills),
-    ORIGIN_HASH = sha256(var.origin_token), TICK_HASH = sha256(var.tick_token), KVS_ARN = aws_cloudfront_key_value_store.edge.arn,
+    ORIGIN_HASH = sha256(var.origin_token), TICK_HASH = sha256(var.tick_token),
     MUMBAI_URL  = "https://${local.origins[local.primary]}", SINGAPORE_URL = "https://${local.origins[local.dr]}"
   }
 }

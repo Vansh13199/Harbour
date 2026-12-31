@@ -5,7 +5,6 @@ variable "bucket" { type = string }
 variable "peer" { type = string }
 variable "control" { type = string }
 variable "sender" { type = string }
-variable "kvs" { type = string }
 variable "simulation" { type = bool }
 variable "repo" { type = string }
 variable "token" {

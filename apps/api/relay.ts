@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { isIP } from "node:net";
 import type { RequestHandler } from "express";
 import { check, env, region, local } from "../../packages/shared/config";
-import { state } from "../../packages/database/fence";
+import { admission, state } from "../../packages/database/fence";
 import { origins } from "./regional";
 
 // Only the peer's signed IP can override the address supplied by Hosting.
@@ -26,7 +26,8 @@ export const routeToWriter: RequestHandler = async (req, res, next) => {
   if (local) return next();
   const current = await state();
   check(!current.frozen, 503, "Regional transition in progress");
-  if (current.writer === region) return next();
+  if (current.writer === region)
+    return admission.run(current.epoch, () => next());
   check(!req.get("x-harbor-relay"), 503, "Writer changed. Retry shortly.");
   const origin = origins[current.writer as keyof typeof origins];
   check(

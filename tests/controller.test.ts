@@ -6,7 +6,7 @@ import { DynamoDB } from "@aws-sdk/client-dynamodb";
 
 // Run the AWS request path in this test's isolated process. Only the loopback
 // DynamoDB Local endpoint is real. No account credentials or AWS calls.
-test("regional request forwarding, scheduled drill, GSI cleanup and observed recovery", async (t) => {
+test("regional request forwarding, manual writer, GSI cleanup and observed recovery", async (t) => {
   const env = process.env;
   assert.equal(env.MODE, "local");
   const endpoint = new URL(env.DYNAMO_ENDPOINT!);
@@ -18,7 +18,6 @@ test("regional request forwarding, scheduled drill, GSI cleanup and observed rec
   Object.assign(env, {
     MODE: "aws",
     STAGE: "staging",
-    ALLOW_SIMULATION: "true",
     HARBOR_REGION: dr,
     AWS_ENDPOINT_URL: endpoint.href,
     AWS_ENDPOINT_URL_DYNAMODB: endpoint.href,
@@ -26,7 +25,6 @@ test("regional request forwarding, scheduled drill, GSI cleanup and observed rec
     AWS_SECRET_ACCESS_KEY: "offline",
     AWS_EC2_METADATA_DISABLED: "true",
     TABLE: table,
-    CONTROL: table + "-ctrl",
     ACCOUNT_ID: "000000000000",
     BUCKET: `${table}-000000000000-${dr}`,
     EMAIL_FROM: "offline@example.test",
@@ -37,7 +35,7 @@ test("regional request forwarding, scheduled drill, GSI cleanup and observed rec
     ORIGIN: "https://main.primary.amplifyapp.com",
   });
   const raw = new DynamoDB({ region: dr, endpoint: endpoint.href });
-  for (const name of [table, env.CONTROL!]) {
+  for (const name of [table]) {
     await raw.createTable({
       TableName: name,
       BillingMode: "PAY_PER_REQUEST",
@@ -69,12 +67,11 @@ test("regional request forwarding, scheduled drill, GSI cleanup and observed rec
   const { control, TableName, Key, state } =
     await import("../packages/database/fence");
   const { s3 } = await import("../packages/storage");
-  const { simulate } = await import("../apps/api/regional");
   const route = await import("../apps/web/app/api/[...path]/route");
   const now = Date.now();
   await control.put({
     TableName,
-    Item: { ...Key, writer: primary, frozen: false },
+    Item: { ...Key, writer: primary, frozen: false, epoch: 1 },
   });
   await control.put({
     TableName: table,
@@ -160,33 +157,15 @@ test("regional request forwarding, scheduled drill, GSI cleanup and observed rec
     );
   assert.equal((await invoke("tick", "wrong")).status, 403);
   assert.equal((await invoke("maintenance")).status, 503);
-  await assert.rejects(simulate("admin-id"), /initial regional readiness/);
   assert.equal((await invoke()).status, 503);
-  assert.equal((await state()).failedAt, undefined);
+  assert.equal((await state()).writer, primary);
   deployed = true;
   assert.equal((await invoke()).status, 200);
-  assert.ok((await state()).armedAt);
-  await simulate("admin-id");
-  assert.equal((await invoke()).status, 200);
-  assert.ok((await state()).failedAt);
-  await control.update({
+  assert.equal((await state()).writer, primary);
+  await control.put({
     TableName,
-    Key,
-    UpdateExpression: "SET failedAt=:t",
-    ExpressionAttributeValues: { ":t": now - 60000 },
+    Item: { ...Key, writer: dr, frozen: false, epoch: 2 },
   });
-  assert.equal((await invoke()).status, 200);
-  assert.equal((await state()).writer, dr);
-  assert.equal((await invoke()).status, 200);
-  const event = (
-    await control.get({
-      TableName,
-      Key: { pk: "HISTORY", sk: (await state()).lastEvent },
-    })
-  ).Item!;
-  assert.equal(event.actor, "admin-id");
-  assert.equal(event.sampledRpoMs, 60000);
-  assert.ok(event.rtoMs >= 60000);
   assert.equal((await invoke("maintenance", "wrong")).status, 403);
   const upload = {
     pk: "abc",

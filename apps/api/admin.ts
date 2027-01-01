@@ -13,7 +13,7 @@ import {
 } from "../../packages/shared/config";
 import { control, TableName, state } from "../../packages/database/fence";
 import { rows } from "../../packages/database";
-import { drills, probes, simulate } from "./regional";
+import { probes } from "./regional";
 
 const bucket = (id: string) => `${env.TABLE}-${env.ACCOUNT_ID}-${id}`;
 async function telemetry(source: string, target: string) {
@@ -175,31 +175,19 @@ admin.get("/admin", async (_req, res) => {
   res.json({
     "Active serving region": region,
     Writer: writer.writer,
-    "Automatic failover armed": Boolean(writer.armedAt),
+    "Writer mode": "Manual promotion",
+    "Writer epoch": writer.epoch,
     "Regional health": health,
     "Replication · Mumbai → Singapore": outbound,
     "Replication · Singapore → Mumbai": inbound,
-    "Last verified Mumbai probe in Singapore": writer.probeAt
-      ? new Date(writer.probeAt)
-      : null,
-    "Failover history · RTO and sampled RPO (ms)": events.Items?.map((x) => ({
+    "Writer transition history": events.Items?.map((x) => ({
       ...x,
       detected: new Date(x.detected),
       activated: new Date(x.activated),
     })),
     "Integrity failures": alerts.slice(-10),
     "Tagged cost USD through yesterday": usd,
-    canSimulate: drills && Boolean(writer.armedAt) && writer.writer === primary,
   });
 });
 admin.post("/admin/stop", () => check(false, 403));
-admin.post("/admin/simulate", async (req, res) => {
-  check(drills && req.body.confirm === "SIMULATE", 403);
-  check(
-    (await probes()).every((p) => p.healthy),
-    409,
-    "Both regions must be healthy",
-  );
-  await simulate(res.locals.user.pk);
-  res.json({ queued: true });
-});
+admin.post("/admin/simulate", () => check(false, 403, "Manual promotion only"));

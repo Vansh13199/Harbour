@@ -20,7 +20,6 @@ if (
   !local &&
   (![primary, recovery].includes(region) ||
     !env.ORIGIN_HASH ||
-    !env.CONTROL ||
     !env.EMAIL_FROM ||
     !env.TICK_HASH ||
     !env.ORIGIN ||

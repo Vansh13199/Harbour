@@ -45,8 +45,15 @@ api.get("/health", async (req, res) => {
     get("OPS", "HEALTH"),
     store.s3.headBucket({ Bucket: store.Bucket }),
   ]);
-  if (!local && req.query.active === "1") await admitted();
-  res.json({ ok: true, region, time: Date.now() });
+  const writer =
+    !local && req.query.active === "1" ? await admitted() : undefined;
+  res.json({
+    ok: true,
+    region,
+    time: Date.now(),
+    epoch: writer?.epoch,
+    mode: writer && "manual",
+  });
 });
 api.post("/internal/tick", async (req, res) => {
   check(
@@ -83,9 +90,9 @@ api.post(
     const b = z
       .object({
         mode: z.enum(["register", "login", "confirm"]),
-        email: z.email().toLowerCase(),
+        email: z.string().trim().toLowerCase().pipe(z.email()),
         password: z.string().min(8).max(128),
-        code: z.string().optional(),
+        code: z.string().trim().optional(),
       })
       .parse(req.body);
     res.json(await authenticate(b.mode, b.email, b.password, b.code));

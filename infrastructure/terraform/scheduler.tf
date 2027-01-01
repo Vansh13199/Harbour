@@ -1,7 +1,7 @@
 locals {
   jobs = {
     tick        = { url = "https://${local.origins[local.dr]}/api/internal/tick", schedule = "rate(1 minute)" }
-    maintenance = { url = "https://${local.origins[local.dr]}/api/internal/maintenance", schedule = "rate(5 minutes)" }
+    maintenance = { url = "https://${local.origins[local.primary]}/api/internal/maintenance", schedule = "rate(5 minutes)" }
   }
 }
 resource "aws_cloudwatch_event_connection" "internal" {
@@ -65,7 +65,7 @@ resource "aws_scheduler_schedule" "job" {
       maximum_retry_attempts       = 0
     }
   }
-  depends_on = [aws_iam_role_policy.timer, aws_amplify_branch.main, aws_dynamodb_table_item.initial]
+  depends_on = [aws_iam_role_policy.timer, aws_amplify_branch.main]
 }
 resource "aws_cloudwatch_metric_alarm" "controller" {
   for_each            = local.jobs

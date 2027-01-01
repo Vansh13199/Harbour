@@ -2,7 +2,19 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const plan = JSON.parse(readFileSync(0, "utf8"));
-const resources = plan.resource_changes.filter((x) => x.mode === "managed");
+const resources = plan.resource_changes.filter((x) => {
+  if (x.change.actions.includes("forget")) {
+    assert.ok(
+      [
+        "aws_dynamodb_table.control",
+        "aws_dynamodb_table_item.initial",
+      ].includes(x.address),
+    );
+    assert.deepEqual(x.change.actions, ["forget"]);
+    return false;
+  }
+  return x.mode === "managed";
+});
 const all = (type, n) => {
   const matches = resources.filter((x) => x.type === "aws_" + type);
   assert.equal(matches.length, n, type);
@@ -41,29 +53,35 @@ for (const branch of branches) {
     plan.variables.stage.value === "production" ? "PRODUCTION" : "DEVELOPMENT",
   );
 }
-// The primary can maintain tickets but cannot drop unresolved writes.
-const mumbai = resources.find(
-  (r) => r.address === 'module.region["ap-south-1"].aws_iam_role_policy.ssr',
-);
-const grants = JSON.parse(mumbai.change.after.policy).Statement;
-const permits = (action) =>
-  grants.filter((g) => [g.Action].flat().includes(action));
-for (const action of [
-  "dynamodb:DeleteItem",
-  "dynamodb:Scan",
-  "s3:DeleteObjectVersion",
-  "cloudfront-keyvaluestore:PutKey",
-])
-  assert.equal(permits(action).length, 0, action);
-const updateKeys = permits("dynamodb:UpdateItem").flatMap(
-  (g) => g.Condition["ForAllValues:StringEquals"]["dynamodb:LeadingKeys"],
-);
-const drills =
-  plan.variables.stage.value === "staging" && plan.variables.drills.value;
-assert.deepEqual(
-  updateKeys.sort(),
-  drills ? ["CONTROL", "PENDING"] : ["PENDING"],
-);
+for (const role of resources.filter(
+  (r) => r.type === "aws_iam_role_policy" && r.name === "ssr",
+)) {
+  const grants = JSON.parse(role.change.after.policy).Statement;
+  const permits = (action) =>
+    grants.filter((g) => [g.Action].flat().includes(action));
+  for (const action of [
+    "dynamodb:DeleteItem",
+    "dynamodb:Scan",
+    "dynamodb:UpdateItem",
+    "s3:DeleteObjectVersion",
+  ])
+    assert.equal(permits(action).length, 0, action);
+  const [put] = permits("dynamodb:PutItem");
+  const [fence] = permits("dynamodb:ConditionCheckItem");
+  assert.deepEqual(
+    put.Condition["ForAllValues:StringNotEquals"]["dynamodb:LeadingKeys"],
+    ["CONTROL", "HISTORY", "MIGRATION"],
+  );
+  assert.deepEqual(
+    fence.Condition["ForAllValues:StringEquals"]["dynamodb:LeadingKeys"],
+    ["CONTROL"],
+  );
+  assert.equal(put.Resource, fence.Resource);
+  assert.ok(
+    put.Resource.endsWith(":table/harbor-" + plan.variables.stage.value),
+  );
+  assert.doesNotMatch(role.change.after.policy, /-control"/);
+}
 for (const block of all("s3_bucket_public_access_block", 2))
   for (const name of [
     "block_public_acls",
@@ -90,7 +108,7 @@ for (const r of all("s3_bucket_replication_configuration", 2)) {
   );
   assert.equal(rule.destination[0].storage_class, "STANDARD");
 }
-const tables = all("dynamodb_table", 2);
+const tables = all("dynamodb_table", 1);
 assert.equal(
   tables.find((t) => t.stream_enabled)?.replica[0].region_name,
   "ap-southeast-1",

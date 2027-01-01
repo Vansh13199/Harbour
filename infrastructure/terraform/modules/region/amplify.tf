@@ -7,24 +7,19 @@ resource "aws_iam_role" "ssr" {
 }
 resource "aws_iam_role_policy" "ssr" {
   role = aws_iam_role.ssr.id
-  policy = jsonencode({ Version = "2012-10-17", Statement = concat([
+  policy = jsonencode({ Version = "2012-10-17", Statement = [
     # Application deletes use revisioned tombstones. Only TTL removes rows.
-    { Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem"], Resource = local.table },
+    { Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:Query"], Resource = local.table },
+    { Effect = "Allow", Action = "dynamodb:ConditionCheckItem", Resource = local.table, Condition = { "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = ["CONTROL"] } } },
+    { Effect = "Allow", Action = "dynamodb:PutItem", Resource = local.table, Condition = { "ForAllValues:StringNotEquals" = { "dynamodb:LeadingKeys" = ["CONTROL", "HISTORY", "MIGRATION"] } } },
     { Effect = "Allow", Action = "dynamodb:Query", Resource = "${local.table}/index/due" },
     { Effect = "Allow", Action = "dynamodb:DescribeTable", Resource = [for r in ["ap-south-1", "ap-southeast-1"] : "arn:aws:dynamodb:${r}:${var.account}:table/${var.name}"] },
-    { Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:ConditionCheckItem"], Resource = var.control, Condition = { "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = ["CONTROL"] } } },
-    { Effect = "Allow", Action = "dynamodb:Query", Resource = var.control, Condition = { "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = ["HISTORY"] } } },
-    # Mumbai records ticket outcomes. Only the remote verifier can remove them.
-    { Effect = "Allow", Action = local.dr ? ["dynamodb:Query", "dynamodb:DeleteItem"] : ["dynamodb:UpdateItem"], Resource = var.control, Condition = { "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = ["PENDING"] } } },
     { Effect = "Allow", Action = ["s3:ListBucket"], Resource = local.bucket },
     { Effect = "Allow", Action = ["s3:GetReplicationConfiguration"], Resource = [local.bucket, local.peer] },
     { Effect = "Allow", Action = ["s3:GetObject", "s3:GetObjectTagging", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"], Resource = "${local.bucket}/*/*" },
-    { Effect = "Allow", Action = "ses:SendEmail", Resource = "arn:aws:ses:${var.id}:${var.account}:identity/${var.sender}", Condition = { StringEquals = { "ses:FromAddress" = var.sender } } },
+    { Effect = "Allow", Action = "ses:SendEmail", Resource = concat(["arn:aws:ses:${var.id}:${var.account}:identity/${var.sender}"], var.ses_configuration_set == "" ? [] : ["arn:aws:ses:${var.id}:${var.account}:configuration-set/${var.ses_configuration_set}"]), Condition = { StringEquals = { "ses:FromAddress" = var.sender } } },
     { Effect = "Allow", Action = ["cloudwatch:GetMetricStatistics", "ce:GetCostAndUsage"], Resource = "*" }
-    ], local.dr ? [
-    { Effect = "Allow", Action = tolist(["dynamodb:UpdateItem"]), Resource = var.control, Condition = { "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = ["CONTROL"] } } },
-    { Effect = "Allow", Action = tolist(["dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:PutItem"]), Resource = var.control, Condition = { "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = ["HISTORY"] } } }
-  ] : [], var.simulation && !local.dr ? [{ Effect = "Allow", Action = "dynamodb:UpdateItem", Resource = var.control, Condition = { "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = ["CONTROL"], "dynamodb:Attributes" = ["pk", "sk", "drillAt", "drillBy", "writer", "frozen"] } } }] : []) })
+  ] })
 }
 resource "aws_iam_role" "logs" {
   name               = "${local.label}-logs"

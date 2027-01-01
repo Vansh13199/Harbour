@@ -9,7 +9,7 @@ const primary = "ap-south-1",
 assert.equal(process.env.MODE, "local");
 Object.assign(process.env, { NODE_ENV: "test" });
 const prefix = "regional-" + crypto.randomUUID();
-process.env.CONTROL = prefix + "-ctrl";
+
 test("regional viewer identity ignores untrusted forwarding headers", async () => {
   const { viewer } = await import("../apps/api/relay");
   const headers = new Headers({
@@ -20,88 +20,63 @@ test("regional viewer identity ignores untrusted forwarding headers", async () =
   assert.equal(viewer(headers), "192.0.2.2");
   assert.equal(viewer(new Headers()), "127.0.0.1");
 });
-test("regional transactions: isolated standby, delayed replication, freeze, promotion and gated failback", async (t) => {
+test("transactional fence rejects standby, stale admission, frozen writes and concurrent promotion", async (t) => {
   const { config, env } = await import("../packages/shared/config");
   assert.equal(new URL(env.DYNAMO_ENDPOINT!).hostname, "127.0.0.1");
   const raw = new DynamoDB({ ...config, endpoint: env.DYNAMO_ENDPOINT });
-  const { control, TableName, Key, state, fenced, drain } =
+  const { control, Key, state, fenced } =
     await import("../packages/database/fence");
-  const { evaluate, freeze, promote } = await import("../apps/api/regional");
-  const { verifyCopies } = await import("../scripts/failback");
-  const source = prefix + "-a",
-    target = prefix + "-b";
-  for (const name of [TableName, source, target]) {
-    await raw.createTable({
-      TableName: name,
-      BillingMode: "PAY_PER_REQUEST",
-      KeySchema: [
-        { AttributeName: "pk", KeyType: "HASH" },
-        { AttributeName: "sk", KeyType: "RANGE" },
-      ],
-      AttributeDefinitions: ["pk", "sk"].map((AttributeName) => ({
-        AttributeName,
-        AttributeType: "S",
-      })),
-    });
-    t.after(async () => {
-      await raw.deleteTable({ TableName: name });
-    });
-  }
-  await assert.rejects(state, /Writer unavailable/);
-  await control.put({
-    TableName,
-    Item: { ...Key, writer: primary, frozen: false },
+  const { freeze, commit, verifyCopies } = await import("../scripts/failback");
+  const table = prefix;
+  await raw.createTable({
+    TableName: table,
+    BillingMode: "PAY_PER_REQUEST",
+    KeySchema: [
+      { AttributeName: "pk", KeyType: "HASH" },
+      { AttributeName: "sk", KeyType: "RANGE" },
+    ],
+    AttributeDefinitions: ["pk", "sk"].map((AttributeName) => ({
+      AttributeName,
+      AttributeType: "S",
+    })),
   });
-  const row = { pk: "OWNER", sk: "V#test", rev: "v1" };
-  const op = (table: string, rev: string) => [
-    { Put: { TableName: table, Item: { ...row, rev } } },
-  ];
-  await assert.rejects(fenced(control, op(target, "v0"), dr));
-  await fenced(control, op(source, "v1"), primary);
-  assert.equal(await drain(64, target), false);
-  await fenced(control, op(source, "v2"), primary);
-  await control.put({ TableName: target, Item: row });
-  await evaluate(false, true, 1000, target);
-  await evaluate(true, true, 61000, target);
-  assert.equal((await state()).failedAt, undefined);
-  await evaluate(false, false, 121000, target);
-  await evaluate(false, false, 181000, target);
-  assert.equal((await state()).frozen, false);
-  await evaluate(false, true, 241000, target);
-  assert.equal((await state()).frozen, true);
-  await assert.rejects(fenced(control, op(source, "unsafe"), primary));
-  await assert.rejects(fenced(control, op(target, "unsafe"), dr));
-  await control.put({ TableName: target, Item: { ...row, rev: "v2" } });
-  await evaluate(false, true, 301000, target);
-  assert.equal((await state()).writer, dr);
-  await assert.rejects(fenced(control, op(source, "late"), primary));
-  await fenced(control, op(target, "v3"), dr);
-  await evaluate(true, true, 361000, target);
-  assert.equal((await state()).writer, dr);
-  await freeze(dr, "planned failback", Date.now());
-  const frozen = await state();
-  const ver = new Map([["version", row]]);
+  t.after(async () => {
+    await raw.deleteTable({ TableName: table });
+  });
+  await assert.rejects(state(control, table));
+  await control.put({
+    TableName: table,
+    Item: { ...Key, writer: primary, frozen: false, epoch: 1 },
+  });
+  const write = (writer: string, e: number) =>
+    fenced(
+      control,
+      [{ Put: { TableName: table, Item: { pk: "owner", sk: "item", e } } }],
+      writer,
+      e,
+      table,
+    );
+  await write(primary, 1);
+  await assert.rejects(write(dr, 1));
+  await freeze(control, table, primary, 1, "switch");
+  await assert.rejects(freeze(control, table, primary, 1, "race"));
+  await assert.rejects(write(primary, 1));
+  const frozen = await state(control, table);
+  const rows = new Map([["file", { sk: "V#1" }]]);
+  await assert.rejects(verifyCopies(rows, new Map(), async () => {}));
   await assert.rejects(
-    verifyCopies(ver, new Map(), async () => {}),
-    /metadata differs/,
-  );
-  await assert.rejects(
-    verifyCopies(ver, ver, async () => {
-      throw Error("bad hash");
+    verifyCopies(rows, rows, async () => {
+      throw Error("missing object");
     }),
-    /bad hash/,
   );
-  await assert.rejects(fenced(control, op(target, "late"), dr));
-  await control.put({ TableName: source, Item: { ...row, rev: "v3" } });
-  await promote(frozen, primary, Date.now());
-  await assert.rejects(promote(frozen, primary, Date.now()));
-  await fenced(control, op(source, "v4"), primary);
-  await control.put({
-    TableName,
-    Item: { pk: "PENDING", sk: "ambiguous", ticket: "unknown" },
-  });
-  await control.put({ TableName: target, Item: { ...row, rev: "v4" } });
-  assert.equal(await drain(64, target), false);
+  await commit(control, table, frozen, dr);
+  await assert.rejects(commit(control, table, frozen, dr));
+  await assert.rejects(write(primary, 1));
+  await write(dr, 2);
+  await freeze(control, table, dr, 2, "return");
+  await commit(control, table, await state(control, table), primary);
+  await assert.rejects(write(primary, 1));
+  await write(primary, 3);
 });
 test("SSR bridge keeps sessions private and denies scheduler and simulation access locally", async () => {
   const route = await import("../apps/web/app/api/[...path]/route");

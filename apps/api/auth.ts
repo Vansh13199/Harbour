@@ -84,22 +84,31 @@ export async function authenticate(
         previous?.rev,
       ),
     );
-    await ses.send(
-      new SendEmailCommand({
-        FromEmailAddress: env.EMAIL_FROM,
-        Destination: { ToAddresses: [email] },
-        Content: {
-          Simple: {
-            Subject: { Data: "Harbor confirmation code" },
-            Body: {
-              Text: {
-                Data: `Your Harbor confirmation code is ${confirmation}. It expires in 15 minutes.`,
+    try {
+      await ses.send(
+        new SendEmailCommand({
+          FromEmailAddress: env.EMAIL_FROM,
+          Destination: { ToAddresses: [email] },
+          Content: {
+            Simple: {
+              Subject: { Data: "Harbor confirmation code" },
+              Body: {
+                Text: {
+                  Data: `Your Harbor confirmation code is ${confirmation}. It expires in 15 minutes.`,
+                },
               },
             },
           },
-        },
-      }),
-    );
+        }),
+      );
+    } catch (error) {
+      console.error("SES verification failed", (error as Error).name);
+      check(
+        false,
+        503,
+        "Verification email could not be sent. Try again in a minute.",
+      );
+    }
     return { confirm: true };
   }
   if (mode === "confirm") {

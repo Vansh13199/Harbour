@@ -42,7 +42,7 @@ variable "tick_token" {
     error_message = "Supply an independent random scheduler token."
   }
 }
-variable "drills" { default = false }
+variable "ses_configuration_set" { default = "" }
 variable "offline" { default = false }
 locals {
   primary = "ap-south-1"
@@ -52,7 +52,6 @@ locals {
   regions = toset([local.primary, local.dr])
   buckets = { for r in local.regions : r => "${local.name}-${var.account_id}-${r}" }
   origins = { for r in local.regions : r => module.region[r].origin }
-  control = "arn:aws:dynamodb:${local.dr}:${var.account_id}:table/${aws_dynamodb_table.control.name}"
 }
 provider "aws" {
   region                      = local.primary
@@ -103,46 +102,27 @@ resource "aws_dynamodb_table" "files" {
     propagate_tags              = true
   }
 }
-resource "aws_dynamodb_table" "control" {
-  region       = local.dr
-  name         = "${local.name}-control"
-  billing_mode = "PAY_PER_REQUEST"
-  hash_key     = "pk"
-  range_key    = "sk"
-  dynamic "attribute" {
-    for_each = toset(["pk", "sk"])
-    content {
-      name = attribute.value
-      type = "S"
-    }
-  }
-  point_in_time_recovery { enabled = true }
-  deletion_protection_enabled = var.stage == "production"
+# Retire the old control store from management without deleting it or its row.
+removed {
+  from = aws_dynamodb_table_item.initial
+  lifecycle { destroy = false }
 }
-resource "aws_dynamodb_table_item" "initial" {
-  region     = local.dr
-  table_name = aws_dynamodb_table.control.name
-  hash_key   = "pk"
-  range_key  = "sk"
-  item       = jsonencode({ pk = { S = "CONTROL" }, sk = { S = "STATE" }, writer = { S = local.primary }, frozen = { BOOL = false } })
-  lifecycle {
-    ignore_changes  = [item]
-    prevent_destroy = true
-  }
+removed {
+  from = aws_dynamodb_table.control
+  lifecycle { destroy = false }
 }
 module "region" {
-  for_each   = local.regions
-  source     = "./modules/region"
-  id         = each.key
-  account    = var.account_id
-  name       = local.name
-  bucket     = local.buckets[each.key]
-  peer       = local.buckets[each.key == local.primary ? local.dr : local.primary]
-  control    = local.control
-  sender     = var.email_from
-  repo       = var.github_repo
-  token      = var.github_token
-  simulation = var.drills && var.stage == "staging"
+  for_each              = local.regions
+  source                = "./modules/region"
+  id                    = each.key
+  account               = var.account_id
+  name                  = local.name
+  bucket                = local.buckets[each.key]
+  peer                  = local.buckets[each.key == local.primary ? local.dr : local.primary]
+  sender                = var.email_from
+  repo                  = var.github_repo
+  token                 = var.github_token
+  ses_configuration_set = each.key == local.primary ? var.ses_configuration_set : ""
 }
 resource "aws_s3_bucket_cors_configuration" "browser" {
   for_each = local.regions
@@ -169,8 +149,8 @@ resource "aws_amplify_branch" "main" {
   enable_auto_build           = false
   enable_pull_request_preview = false
   environment_variables = {
-    MODE        = "aws", STAGE = var.stage, HARBOR_REGION = each.key, BUCKET = local.buckets[each.key], TABLE = aws_dynamodb_table.files.name, CONTROL = aws_dynamodb_table.control.name, ACCOUNT_ID = var.account_id,
-    ORIGIN      = local.origin, EMAIL_FROM = var.email_from, ADMIN_EMAILS = join(",", var.admins), ALLOW_SIMULATION = tostring(var.stage == "staging" && var.drills),
+    MODE        = "aws", STAGE = var.stage, HARBOR_REGION = each.key, BUCKET = local.buckets[each.key], TABLE = aws_dynamodb_table.files.name, ACCOUNT_ID = var.account_id,
+    ORIGIN      = local.origin, EMAIL_FROM = var.email_from, ADMIN_EMAILS = join(",", var.admins),
     ORIGIN_HASH = sha256(var.origin_token), TICK_HASH = sha256(var.tick_token),
     MUMBAI_URL  = "https://${local.origins[local.primary]}", SINGAPORE_URL = "https://${local.origins[local.dr]}"
   }

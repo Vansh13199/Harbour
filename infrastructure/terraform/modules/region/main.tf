@@ -3,9 +3,8 @@ variable "id" { type = string }
 variable "account" { type = string }
 variable "bucket" { type = string }
 variable "peer" { type = string }
-variable "control" { type = string }
 variable "sender" { type = string }
-variable "simulation" { type = bool }
+variable "ses_configuration_set" { type = string }
 variable "repo" { type = string }
 variable "token" {
   type      = string

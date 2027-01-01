@@ -142,7 +142,14 @@ export default function Login({
                 return;
               }
               if (r.confirmed) {
-                set("login");
+                const signed = await api("auth", {
+                  mode: "login",
+                  email: b.email,
+                  password: b.password,
+                });
+                sessionStorage.token = signed.token;
+                sessionStorage.email = b.email;
+                enter();
                 return;
               }
               sessionStorage.token = r.token;
@@ -195,7 +202,7 @@ export default function Login({
                 name="password"
                 placeholder={
                   mode === "register"
-                    ? "10+ characters, upper, lower, digit, symbol"
+                    ? "At least 8 characters"
                     : "Enter your password"
                 }
               />
@@ -211,7 +218,13 @@ export default function Login({
           {mode === "confirm" && (
             <label>
               Confirmation code
-              <input required name="code" />
+              <input
+                required
+                name="code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{8}"
+              />
             </label>
           )}
           {error && <p role="alert">{error}</p>}

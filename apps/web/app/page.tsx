@@ -714,23 +714,16 @@ export default function Home() {
               )
             ) : (
               <div className="metrics">
-                {Object.entries(extra)
-                  .filter(([key]) => key !== "canSimulate")
-                  .map(([k, v]) => (
-                    <article key={k}>
-                      <b>{k}</b>
-                      <pre>
-                        {typeof v === "object"
-                          ? JSON.stringify(v, null, 2)
-                          : String(v ?? "Unavailable")}
-                      </pre>
-                    </article>
-                  ))}
-                {extra.canSimulate && (
-                  <Button onClick={() => dialog("Simulate regional outage")}>
-                    Simulate regional failover
-                  </Button>
-                )}
+                {Object.entries(extra).map(([k, v]) => (
+                  <article key={k}>
+                    <b>{k}</b>
+                    <pre>
+                      {typeof v === "object"
+                        ? JSON.stringify(v, null, 2)
+                        : String(v ?? "Unavailable")}
+                    </pre>
+                  </article>
+                ))}
               </div>
             ))}
         </section>
@@ -837,11 +830,6 @@ export default function Home() {
                         hours: Number(form.get("hours")),
                       });
                       dialog("Copy link", location.origin + "/#" + r.token);
-                    } else if (modal === "Simulate regional outage") {
-                      await api("admin/simulate", {
-                        confirm: value,
-                      });
-                      close();
                     } else
                       await patch(
                         modal === "Move"
@@ -869,17 +857,6 @@ export default function Home() {
                         </option>
                       ))}
                   </select>
-                ) : modal === "Simulate regional outage" ? (
-                  <label>
-                    Move staging traffic and writes to Singapore. Operator
-                    failback required. Type SIMULATE to proceed.
-                    <input
-                      required
-                      pattern="SIMULATE"
-                      value={value}
-                      onChange={(e) => input(e.target.value)}
-                    />
-                  </label>
                 ) : modal === "Move to trash" ? (
                   <p>Restore these items within 30 days.</p>
                 ) : (

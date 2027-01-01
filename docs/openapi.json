@@ -765,6 +765,14 @@
       "get": {
         "security": [],
         "summary": "Regional DynamoDB and bucket readiness",
+        "parameters": [
+          {
+            "name": "active",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["1"] },
+            "description": "Require writer admission. On success returns the current epoch and manual mode."
+          }
+        ],
         "responses": {
           "200": { "description": "Ready" },
           "default": { "description": "Unavailable" }
@@ -773,45 +781,8 @@
     },
     "/admin/simulate": {
       "post": {
-        "summary": "Admin staging drill",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": { "confirm": { "const": "SIMULATE" } },
-                "required": ["confirm"]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": { "queued": { "type": "boolean" } },
-                  "required": ["queued"]
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Invalid input, unauthorized, missing, conflict, quota, integrity, rate or service error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": { "error": { "type": "string" } },
-                  "required": ["error"]
-                }
-              }
-            }
-          }
-        }
+        "summary": "Disabled. Use the operator CLI for manual promotion.",
+        "responses": { "403": { "description": "Manual promotion only" } }
       }
     },
     "/logout": {

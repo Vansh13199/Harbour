@@ -2,9 +2,9 @@
 
 A private drive with folders, direct multipart transfers, checksums, version rollback, trash, activity and password-protected links. Local development requires no AWS account.
 
-Open **[harbour.dev-vansh.in](https://harbour.dev-vansh.in)**. A Cloudflare Worker sends API calls to the active AWS region and can serve the UI from either Amplify app. File transfers go directly to S3. Mumbai and Singapore replicate asynchronously. Singapore holds the writer arbitration table. Losing access to that table pauses protected operations in both regions. Read the [architecture](docs/architecture.md) and [recovery limits](docs/recovery.md).
+Open **[harbour.dev-vansh.in](https://harbour.dev-vansh.in)**. A Cloudflare Worker sends API calls to the active AWS region and can serve the UI from either Amplify app. File transfers go directly to S3. Mumbai and Singapore replicate asynchronously. Mumbai is primary. Each transaction checks its local copy of the writer record in the Global Table. Singapore unavailability does not stop Mumbai user operations. Switching regions requires explicit operator action. Read the [architecture](docs/architecture.md) and [recovery limits](docs/recovery.md).
 
-Both Amplify regions were deployed on 2026-12-31. The writer controller and maintenance schedules are enabled. Use `enable_schedules=true` when planning this production environment to preserve them. See the [deployment checks](docs/aws.md) and [verification record](TASKS.md).
+Both Amplify regions were deployed on 2026-12-31. The health monitor and maintenance schedules are enabled. Use `enable_schedules=true` when planning this production environment to preserve them. See the [deployment checks](docs/aws.md) and [verification record](TASKS.md).
 
 ## Windows with Docker Engine in WSL 2
 
@@ -56,7 +56,7 @@ Images (JPEG, PNG, WebP, GIF, AVIF), MP4/WebM, PDF and plain text can preview up
 | Path | Responsibility |
 | --- | --- |
 | apps/web | Next.js App Router, Node API adapter, drive UI, admin and transfer coordinator |
-| apps/api | Express routes, regional controller, authorization, lifecycle, scan gate and telemetry |
+| apps/api | Express routes, regional health checks, authorization, lifecycle, scan gate and telemetry |
 | apps/worker | Local loop and scheduled reconciliation |
 | packages/shared | Configuration, entry type, visibility, chunk size |
 | packages/database | DynamoDB operations, writer admission, tickets and replication checks |
@@ -108,7 +108,7 @@ The recovery drill uses a loopback TCP relay. It does not stop the shared MinIO 
 - [Implementation and verification status](TASKS.md)
 - [Architecture, schema, consistency and sequence diagrams](docs/architecture.md)
 - [OpenAPI 3.1](docs/openapi.json)
-- [Deployment, metrics and staging drills](docs/aws.md)
+- [Deployment and metrics](docs/aws.md)
 - [Failover and operator failback](docs/recovery.md)
 - [Cost assumptions and calculator](docs/costs.md)
 

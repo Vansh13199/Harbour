@@ -1,6 +1,6 @@
 # AWS deployment review
 
-The 2026-12-31 production release deployed application commit `2311b84` to both regions. The initial HTTP 301 failures cleared once the API routes were deployed. Both jobs succeeded on schedule and their alarms returned to OK. Verify current state before operating. Keep `enable_schedules=true` in the production inputs while both jobs are required. The default is disabled for new installations. Never forward the scheduler credential to a redirect.
+The 2027-01-01 production release deployed application commit `2ee4719` to both regions with manual writer promotion. The initial HTTP 301 failures cleared once the API routes were deployed. Both jobs succeeded on schedule and their alarms returned to OK. Verify current state before operating. Keep `enable_schedules=true` in the production inputs while both jobs are required. The default is disabled for new installations. Never forward the scheduler credential to a redirect.
 
 ## Reproduce local checks
 
@@ -12,6 +12,8 @@ pnpm typecheck
 pnpm lint
 pnpm audit
 pnpm test
+# Requires Python with boto3 for the migration checks
+python tests/test_migrate_control.py
 pnpm build
 MODE=aws AWS_COMMIT_ID=offline-test pnpm exec next build apps/web
 node scripts/ssr-smoke.mjs
@@ -32,19 +34,19 @@ terraform validate
 for stage in staging production; do
   plan="../../.local/$stage.plan"
   terraform plan -refresh=false -input=false -var-file=example.tfvars.fixture \
-    -var="stage=$stage" -var=drills=true -out="$plan"
+    -var="stage=$stage" -out="$plan"
   terraform show -json "$plan" | node ../../scripts/check-plan.mjs
   terraform show -no-color "$plan" > "../../.local/$stage-plan.txt"
   terraform plan -refresh=false -input=false -var-file=example.tfvars.fixture \
-    -var="stage=$stage" -var=drills=true -var=enable_schedules=true -out="$plan.enabled"
+    -var="stage=$stage" -var=enable_schedules=true -out="$plan.enabled"
   terraform show -json "$plan.enabled" | node ../../scripts/check-plan.mjs --schedules-enabled
 done
 ```
 
 | Empty-state plan | Add | Change | Destroy | Differences |
 | --- | ---: | ---: | ---: | --- |
-| `.local/staging.plan` | 54 | 0 | 0 | Optional staging simulation enabled for this test |
-| `.local/production.plan` | 54 | 0 | 0 | Simulation disabled by stage; DynamoDB deletion protection enabled |
+| Staging | 52 | 0 | 0 | Manual writer fence |
+| Production | 52 | 0 | 0 | DynamoDB deletion protection enabled |
 
 Each also has a readable `*-plan.txt` in `.local/`. The checks inspect managed resource types, replication, public access blocks, compute, routing, alarms, schedules and Mumbai write permissions. Branch settings depend on generated origin IDs. Validate the resolved values and effective permissions in staging. **Never apply a fixture plan.** Binary plans, JSON exports and state can contain plaintext secrets even when text output is redacted. Keep them out of source control and CI logs.
 
@@ -54,9 +56,9 @@ Each also has a readable `*-plan.txt` in `.local/`. The checks inspect managed r
 2. Configure an organization-approved encrypted, versioned and locked remote backend with separate state keys **before** initializing a live working directory. The checked-in root defaults to local state for offline validation. Protect both read and write access. Use short-lived credentials and verify the account and role. Never use `offline=true` with real state.
 3. Provide `stage` and `account_id`. Keep both direct Amplify origins for controller checks. Terraform outputs Mumbai as `url`. The public production entry point is [harbour.dev-vansh.in](https://harbour.dev-vansh.in). Both production buckets allow this exact browser origin.
 4. Verify repository access for both Amplify apps. Keep `github_token` unset for connected apps. Check linked deploy keys before revoking a temporary token. If GitHub lists keys for deletion, arrange independent repository access and verify both builds before revoking, or explicitly approve the interruption. Both main branches have automatic builds disabled.
-5. Verify the exact `email_from` address as an SES identity in **both** regions. Confirm sending quotas and sandbox restrictions. Set `admins` to approved, normalized email addresses. Keep `drills=false` except for an approved staging exercise.
+5. Verify the exact `email_from` address as an SES identity in **both** regions. Confirm sending quotas and sandbox restrictions. Set `admins` to approved, normalized email addresses. Set `ses_configuration_set` to the default configuration set on the Mumbai sender when present. Otherwise SES may reject the verification send even though the identity is verified.
 6. Supply independent high-entropy `origin_token` and `tick_token` values of at least 40 characters. Protect the derived relay signing key, scheduler connection, branch configuration, plans and state. Rotate both regions together. Never expose these values through `NEXT_PUBLIC_*`.
-7. Review the refreshed plan against the correct remote state. Preserve `CONTROL/STATE`. Review replacements, IAM, replication, lifecycle rules, schedules, deletion protection and budget. Obtain explicit approval before applying.
+7. Review the refreshed plan against the correct remote state. Preserve `CONTROL/STATE`. Review replacements, IAM, replication, lifecycle rules, schedules, deletion protection and budget. Obtain explicit approval before applying. Use the [migration and promotion guide](recovery.md) before changing the legacy roles. The removed blocks detach the old table and item without destruction.
 
 ## Application release after separate infrastructure approval
 
@@ -71,11 +73,11 @@ The Worker is deployed separately from Amplify. Confirm the target account with 
 
 ### Schedule activation
 
-The default `enable_schedules=false` creates disabled schedules. **Applying the default to an existing enabled environment would stop both jobs.** Check the intended value on every live plan. Pausing stops automatic failover checks and maintenance, including reconciliation and trash cleanup. Missing-success alarms remain active.
+The default `enable_schedules=false` creates disabled schedules. **Applying the default to an existing enabled environment would stop both jobs.** Check the intended value on every live plan. Pausing stops writer monitoring and maintenance, including reconciliation and trash cleanup. Missing-success alarms remain active.
 
 1. After an approved release, check both `/api/health` endpoints for HTTP 200, the expected region and fresh timestamps. Check Mumbai `/api/health?active=1` while it is the writer.
 2. In approved staging, confirm unauthenticated POST requests to Singapore `/api/internal/tick` and `/api/internal/maintenance` return application HTTP 403 without redirects. Confirm both builds have the correct secrets and the scheduler connection matches.
-3. Review a separate plan with `enable_schedules=true` and obtain approval. **Tick can arm automatic failover as soon as health checks pass.** Verify both workflows succeed, the alarms clear, the expected writer remains active and the probe replicates before onboarding.
+3. Review a separate plan with `enable_schedules=true` and obtain approval. The tick endpoint checks health only. It cannot promote a writer. Verify both workflows succeed, the alarms clear, the expected writer remains active and the probe replicates before onboarding.
 
 ## Staging acceptance and monitoring
 
@@ -83,5 +85,5 @@ The default `enable_schedules=false` creates disabled schedules. **Applying the 
 - Confirm SSR role boundaries, SES confirmation in each region, GuardDuty scanning and replica tags. Test clean, blocked, missing and pending results. Verify origin-specific S3 CORS, 8 MiB multipart transfer, range verification and recovery after a lost completion response. Compare SHA-256, quota and retained versions in both directions. Review [S3 replication behavior](https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication-what-is-isnot-replicated.html).
 - The admin view polls every 15 seconds while open. It displays regional probes, serving region, writer, readiness, CloudWatch S3 pending/failed operations, lag in seconds, transfer bytes, DynamoDB replica states and lag in ms, integrity failures and the last 20 transitions. Metrics are the latest available five-minute samples over 30 minutes. Missing data is unknown. Transfer totals include internal reads and previews. Local admins see process metrics only.
 - Activate the `Project` cost allocation tag and Cost Explorer if appropriate. The tagged estimate runs through yesterday, can lag or omit untagged items, and caches successful results for one hour per warm process. Requests can cost money. Set budgets independently.
-- Route the two missing-success CloudWatch alarms to an approved notification destination; the template has no paging target. Monitor Step Functions failures, API errors and timeouts, replication failures/backlog, control-table pending tickets and stale probes externally. If writer admission is frozen, the dashboard can be unavailable too. Set log retention, access auditing, abuse controls and independent monitoring before production.
-- Run the [staging drill and failback](recovery.md), then separately validate a realistic service/AZ impairment, replica delays and restoration from backups. Record end-to-end measurements against agreed objectives and obtain separate production approval.
+- Route the two missing-success CloudWatch alarms to an approved notification destination; the template has no paging target. Monitor Step Functions failures, API errors and timeouts, replication failures/backlog, writer freeze duration and stale probes externally. If writer admission is frozen, the dashboard can be unavailable too. Set log retention, access auditing, abuse controls and independent monitoring before production.
+- Run the [manual promotion and failback in staging](recovery.md), then separately validate a realistic service/AZ impairment, replica delays and restoration from backups. Record end-to-end measurements against agreed objectives and obtain separate production approval.

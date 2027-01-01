@@ -1,4 +1,6 @@
-# Estimated AWS cost before provisioning
+# Historical estimate for the original architecture
+
+This example predates the switch to Cloudflare Workers and local writer fencing. Exclude the former CloudFront, KVS and API Gateway components when estimating the current design. Include retained backups and the archived DynamoDB table. Use actual billed usage for operational decisions.
 
 **US$35.28 per 30 days for one example environment** with Mumbai active and Singapore warm. Two continuously running environments with identical traffic would be about **$70.56**. This is a workload estimate before credits, free tiers, taxes, support and negotiated pricing. No resources were created and no account billing data was queried.
 

@@ -17,7 +17,7 @@ resource "aws_iam_role_policy" "ssr" {
     { Effect = "Allow", Action = ["s3:ListBucket"], Resource = local.bucket },
     { Effect = "Allow", Action = ["s3:GetReplicationConfiguration"], Resource = [local.bucket, local.peer] },
     { Effect = "Allow", Action = ["s3:GetObject", "s3:GetObjectTagging", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"], Resource = "${local.bucket}/*/*" },
-    { Effect = "Allow", Action = "ses:SendEmail", Resource = concat(["arn:aws:ses:${var.id}:${var.account}:identity/${var.sender}"], var.ses_configuration_set == "" ? [] : ["arn:aws:ses:${var.id}:${var.account}:configuration-set/${var.ses_configuration_set}"]), Condition = { StringEquals = { "ses:FromAddress" = var.sender } } },
+    { Effect = "Allow", Action = "ses:SendEmail", Resource = concat(["arn:aws:ses:${var.ses_region}:${var.account}:identity/${var.sender}"], var.ses_configuration_set == "" ? [] : ["arn:aws:ses:${var.ses_region}:${var.account}:configuration-set/${var.ses_configuration_set}"]), Condition = { StringEquals = { "ses:FromAddress" = var.sender } } },
     { Effect = "Allow", Action = ["cloudwatch:GetMetricStatistics", "ce:GetCostAndUsage"], Resource = "*" }
   ] })
 }

@@ -122,7 +122,8 @@ module "region" {
   sender                = var.email_from
   repo                  = var.github_repo
   token                 = var.github_token
-  ses_configuration_set = each.key == local.primary ? var.ses_configuration_set : ""
+  ses_region            = local.primary
+  ses_configuration_set = var.ses_configuration_set
 }
 resource "aws_s3_bucket_cors_configuration" "browser" {
   for_each = local.regions

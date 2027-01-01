@@ -4,6 +4,7 @@ variable "account" { type = string }
 variable "bucket" { type = string }
 variable "peer" { type = string }
 variable "sender" { type = string }
+variable "ses_region" { type = string }
 variable "ses_configuration_set" { type = string }
 variable "repo" { type = string }
 variable "token" {

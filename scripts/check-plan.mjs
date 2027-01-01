@@ -59,6 +59,19 @@ for (const role of resources.filter(
   const grants = JSON.parse(role.change.after.policy).Statement;
   const permits = (action) =>
     grants.filter((g) => [g.Action].flat().includes(action));
+  const mail = permits("ses:SendEmail");
+  assert.equal(mail.length, 1);
+  const sender = plan.variables.email_from.value;
+  const prefix = `arn:aws:ses:ap-south-1:${plan.variables.account_id.value}:`;
+  const config = plan.variables.ses_configuration_set.value;
+  assert.equal(mail[0].Condition.StringEquals["ses:FromAddress"], sender);
+  assert.deepEqual(
+    [mail[0].Resource].flat().sort(),
+    [
+      prefix + "identity/" + sender,
+      ...(config ? [prefix + "configuration-set/" + config] : []),
+    ].sort(),
+  );
   for (const action of [
     "dynamodb:DeleteItem",
     "dynamodb:Scan",

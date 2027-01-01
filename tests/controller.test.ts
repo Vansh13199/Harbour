@@ -166,6 +166,31 @@ test("regional request forwarding, manual writer, GSI cleanup and observed recov
     TableName,
     Item: { ...Key, writer: dr, frozen: false, epoch: 2 },
   });
+  // Promotion must not move registration email to Singapore's sandbox.
+  const { SESv2Client } = await import("@aws-sdk/client-sesv2");
+  let mailRegion = "";
+  t.mock.method(
+    SESv2Client.prototype,
+    "send",
+    async function (this: InstanceType<typeof SESv2Client>) {
+      mailRegion = await this.config.region();
+      return {};
+    },
+  );
+  const registration = await route.POST(
+    new Request(env.SINGAPORE_URL + "/api/auth", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        mode: "register",
+        email: "standby@example.test",
+        password: "Testing123!",
+      }),
+    }),
+  );
+  assert.equal(registration.status, 200);
+  assert.equal(mailRegion, primary);
+  assert.equal(await control.config.region(), dr);
   assert.equal((await invoke("maintenance", "wrong")).status, 403);
   const upload = {
     pk: "abc",

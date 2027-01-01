@@ -8,9 +8,10 @@ import {
 import { promisify } from "node:util";
 import { SESv2Client, SendEmailCommand } from "@aws-sdk/client-sesv2";
 import { get, put, write, del } from "../../packages/database";
-import { env, local, config, check } from "../../packages/shared/config";
+import { env, local, config, check, primary } from "../../packages/shared/config";
 
-const ses = new SESv2Client(config);
+// Mail stays in Mumbai even when the storage writer is promoted to Singapore.
+const ses = new SESv2Client({ ...config, region: primary });
 export const digest = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 export const password = async (

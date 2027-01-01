@@ -30,9 +30,9 @@ API responses use private/no-store. `/api/health` checks local DynamoDB and S3. 
 
 ## Identity and access
 
-Owner IDs are SHA-256 digests of normalized email addresses. Passwords and link passwords use randomly salted scrypt verifiers. AWS registration checks a 15-minute code sent through regional SES and the original password. Verified emails on `ADMIN_EMAILS` get admin rights. Both regions use the same Global Table for accounts and 24-hour random bearer sessions. The browser keeps its token in session storage; only its digest is stored server-side. Expiry is checked at read time. Logout writes a tombstone. Local development skips email confirmation and has a separate `DEV_ADMIN` setting.
+Owner IDs are SHA-256 digests of normalized email addresses. Passwords and link passwords use randomly salted scrypt verifiers. AWS registration checks a 15-minute code sent through Mumbai SES and the original password. Verified emails on `ADMIN_EMAILS` get admin rights. Both regions use the same Global Table for accounts and 24-hour random bearer sessions. The browser keeps its token in session storage; only its digest is stored server-side. Expiry is checked at read time. Logout writes a tombstone. Local development skips email confirmation and has a separate `DEV_ADMIN` setting.
 
-The compute roles can read the local table, use a condition check on CONTROL, and write application data. They cannot update the writer or overwrite history and migration records. Only an operator role may change the fence. SES send permissions cover the sender and its configured default configuration set. Logging, scanning, replication and scheduling use separate roles.
+The compute roles can read the local table, use a condition check on CONTROL, and write application data. They cannot update the writer or overwrite history and migration records. Only an operator role may change the fence. Both roles can send only from the configured Mumbai identity and use its optional configuration set. If Mumbai SES is unavailable, registration cannot send codes. Existing user sign-in and file operations do not call SES. Logging, scanning, replication and scheduling use separate roles.
 
 ## Records and consistency
 
